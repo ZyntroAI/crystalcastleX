@@ -9,16 +9,20 @@ Docs:
     Swagger UI : GET /api/docs
     ReDoc      : GET /api/redoc
     Health     : GET /api/health
+    DB status  : GET /api/db/status
+    RAG search : POST /api/rag/search
 
-Tags follow the README OpenAPI tags:
-Health, C0, Auth, Upload, Rooms, Evidence, Helping, Obsidian, Supabase, Vercel, DevOps, Docs
+Persistence (src/db.py):
+    1. Supabase Cloud  (SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY)
+    2. Local Postgres  (DATABASE_URL, psycopg3 + pgvector)
+    3. Memory fallback when no database is reachable
 """
 
 from __future__ import annotations
 
 import os
 import re
-import uuid
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
@@ -33,9 +37,18 @@ try:
 except Exception:  # pragma: no cover - dotenv optional
     pass
 
+from src import db as persistence
+
 APP_NAME = "CrystalCastleX"
 APP_VERSION = "2.8.0"
 STARTED_AT = datetime.now(timezone.utc).isoformat()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    persistence.init_db()
+    yield
+
 
 app = FastAPI(
     title="CrystalCastleX API",
@@ -44,6 +57,7 @@ app = FastAPI(
     docs_url="/api/docs",
     redoc_url="/api/redoc",
     openapi_url="/api/openapi.json",
+    lifespan=lifespan,
 )
 
 app.add_middleware(
@@ -56,115 +70,31 @@ app.add_middleware(
 
 
 # ---------------------------------------------------------------------------
-# Feature catalog (from README "27 Features" table)
+# Feature catalog (README feature table)
 # ---------------------------------------------------------------------------
 FEATURE_GROUPS: dict[str, list[str]] = {
-    "Core": [
-        "C0 Primary Gate",
-        "C2 Python Engine",
-        "Agentic Orchestration",
-        "Webhook Admin",
-        "Security Bundle",
-    ],
-    "Knowledge": [
-        "PKB Sync",
-        "RAG Retrieval",
-        "Obsidian Linking",
-        "Vector Search",
-        "Docs Auto-Fix",
-    ],
-    "Conversation": [
-        "Multi-Room Management",
-        "Room Context Isolation",
-        "Session History",
-    ],
-    "Evidence": [
-        "Source Tracking",
-        "Verification Log",
-        "Credibility Score",
-        "Version Traceability",
-        "Citation",
-    ],
-    "Helping": [
-        "Shrink / Text Summarize",
-        "Self-Improve / Refine",
-        "Code Check",
-        "Docs Polish",
-        "Gitignore Gen",
-        "ESLint Scan",
-    ],
-    "DevOps": [
-        "CI/CD Integration",
-        "Health Check",
-        "Version Endpoint",
-        "Auto-Deploy",
-        "Requirements Lock",
-    ],
+    "Core": ["C0 Primary Gate", "C2 Python Engine", "Agentic Orchestration", "Webhook Admin", "Security Bundle"],
+    "Knowledge": ["PKB Sync", "RAG Retrieval", "Obsidian Linking", "Vector Search", "Docs Auto-Fix"],
+    "Conversation": ["Multi-Room Management", "Room Context Isolation", "Session History"],
+    "Evidence": ["Source Tracking", "Verification Log", "Credibility Score", "Version Traceability", "Citation"],
+    "Helping": ["Shrink / Text Summarize", "Self-Improve / Refine", "Code Check", "Docs Polish", "Gitignore Gen", "ESLint Scan"],
+    "DevOps": ["CI/CD Integration", "Health Check", "Version Endpoint", "Auto-Deploy", "Requirements Lock"],
 }
 
 EVIDENCE_PARTS = [
-    {
-        "key": "source_tracking",
-        "name": "บันทึกแหล่งที่มา / Source Tracking",
-        "purpose": "record every source URL, note id or document behind an answer",
-    },
-    {
-        "key": "verification_log",
-        "name": "บันทึกการตรวจสอบ / Verification Log",
-        "purpose": "append who/when verified a claim and the check performed",
-    },
-    {
-        "key": "credibility_score",
-        "name": "ระดับความน่าเชื่อถือ / Credibility Score",
-        "purpose": "0..1 score based on source type and corroboration",
-    },
-    {
-        "key": "version_traceability",
-        "name": "ร่องรอยเวอร์ชัน / Version Traceability",
-        "purpose": "link record to knowledge-base file version and update time",
-    },
-    {
-        "key": "citation",
-        "name": "อ้างอิง / Citation",
-        "purpose": "machine-readable citation block attached to each evidence record",
-    },
+    {"key": "source_tracking", "name": "Source Tracking", "purpose": "record every source URL, note id or document behind an answer"},
+    {"key": "verification_log", "name": "Verification Log", "purpose": "append who/when verified a claim and the check performed"},
+    {"key": "credibility_score", "name": "Credibility Score", "purpose": "0..1 score based on source type and corroboration"},
+    {"key": "version_traceability", "name": "Version Traceability", "purpose": "link record to knowledge-base file version and update time"},
+    {"key": "citation", "name": "Citation", "purpose": "machine-readable citation block attached to each evidence record"},
 ]
-
-
-# ---------------------------------------------------------------------------
-# In-memory stores (swap for Supabase/PGVector when keys are configured)
-# ---------------------------------------------------------------------------
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
-
-
-rooms: list[dict] = [
-    {
-        "id": "room-general",
-        "name": "general",
-        "topic": "รวมคำถามเกี่ยวกับระบบหลักฐานและคลังความรู้",
-        "created_at": _now(),
-        "isolated_context": True,
-        "messages": 0,
-    },
-    {
-        "id": "room-dev",
-        "name": "dev-support",
-        "topic": "ช่วยเหลือโค้ด, review และเอกสารโปรเจกต์",
-        "created_at": _now(),
-        "isolated_context": True,
-        "messages": 0,
-    },
-]
-
-evidence_records: list[dict] = []
 
 
 # ---------------------------------------------------------------------------
 # Schemas
 # ---------------------------------------------------------------------------
 class ShrinkRequest(BaseModel):
-    text: str = Field(..., description="Raw text to condense")
+    text: str
     max_sentences: int = Field(3, ge=1, le=20)
     mode: Literal["extract", "truncate"] = "extract"
 
@@ -177,7 +107,7 @@ class HelpingRequest(BaseModel):
 
 
 class EslintRequest(BaseModel):
-    code: str = Field(..., description="JavaScript/TypeScript source to scan")
+    code: str
 
 
 class RoomCreate(BaseModel):
@@ -191,8 +121,20 @@ class EvidenceCreate(BaseModel):
     credibility: float = Field(0.5, ge=0.0, le=1.0)
 
 
+class RagIngest(BaseModel):
+    title: str
+    content: str
+    source: Optional[str] = None
+    metadata: Optional[dict] = None
+
+
+class RagSearch(BaseModel):
+    query: str = Field(..., min_length=1)
+    top_k: int = Field(5, ge=1, le=20)
+
+
 # ---------------------------------------------------------------------------
-# Helpers (offline, no external LLM required)
+# Offline helpers (no external LLM required)
 # ---------------------------------------------------------------------------
 def _split_sentences(text: str) -> list[str]:
     parts = re.split(r"(?<=[.!?])\s+", text.strip())
@@ -230,18 +172,12 @@ def code_check(code: str) -> dict:
     lines = code.splitlines()
     for no, line in enumerate(lines, 1):
         if len(line) > 120:
-            issues.append(
-                {"line": no, "rule": "max-len", "severity": "warning", "message": "line longer than 120 characters"}
-            )
+            issues.append({"line": no, "rule": "max-len", "severity": "warning", "message": "line longer than 120 characters"})
         for needle, rule, severity in DANGEROUS_PATTERNS:
             if needle in line:
-                issues.append(
-                    {"line": no, "rule": rule, "severity": severity, "message": f"{needle} usage detected"}
-                )
+                issues.append({"line": no, "rule": rule, "severity": severity, "message": f"{needle} usage detected"})
         if re.search(r"\b(TODO|FIXME|XXX|HACK)\b", line):
-            issues.append(
-                {"line": no, "rule": "no-fixme", "severity": "warning", "message": "unresolved marker in code"}
-            )
+            issues.append({"line": no, "rule": "no-fixme", "severity": "warning", "message": "unresolved marker in code"})
     errors = sum(1 for i in issues if i["severity"] == "error")
     warnings = sum(1 for i in issues if i["severity"] == "warning")
     score = max(0, 100 - 20 * errors - 5 * warnings)
@@ -262,41 +198,21 @@ def eslint_scan(code: str) -> dict:
                 findings.append({"line": no, "rule": rule, "severity": severity, "code": line.strip()[:120]})
     return {
         "file": "inline.js",
-        "summary": {
-            "errors": sum(1 for f in findings if f["severity"] == "error"),
-            "warnings": sum(1 for f in findings if f["severity"] == "warning"),
-        },
+        "summary": {"errors": sum(1 for f in findings if f["severity"] == "error"), "warnings": sum(1 for f in findings if f["severity"] == "warning")},
         "findings": findings,
     }
 
 
 GITIGNORE_TEMPLATES = {
-    "node": [
-        "node_modules/",
-        ".next/",
-        ".turbo/",
-        "dist/",
-        "build/",
-        ".env",
-        "*.log",
-    ],
-    "python": [
-        ".venv/",
-        "__pycache__/",
-        "*.pyc",
-        ".env",
-        "dist/",
-        "*.log",
-    ],
-    "both": [],
+    "node": ["node_modules/", ".next/", ".turbo/", "dist/", "build/", ".env", "*.log"],
+    "python": [".venv/", "__pycache__/", "*.pyc", ".env", "dist/", "*.log"],
 }
 
 
 def make_gitignore(stack: str) -> str:
+    entries = GITIGNORE_TEMPLATES.get(stack, GITIGNORE_TEMPLATES["node"])
     if stack == "both":
         entries = GITIGNORE_TEMPLATES["node"] + GITIGNORE_TEMPLATES["python"]
-    else:
-        entries = GITIGNORE_TEMPLATES.get(stack, GITIGNORE_TEMPLATES["generic"] if "generic" in GITIGNORE_TEMPLATES else GITIGNORE_TEMPLATES["node"])
     return "# Generated by CrystalCastleX /api/gitignore\n" + "\n".join(entries) + "\n"
 
 
@@ -307,12 +223,7 @@ def docs_polish(text: str) -> dict:
         "trailing_whitespace_removed": len(re.findall(r"[ \t]+$", text, flags=re.MULTILINE)),
         "blank_lines_before_headings_added": len(re.findall(r"\n#{1,6}\s", polished)),
     }
-    return {
-        "original_chars": len(text),
-        "polished_chars": len(polished),
-        "changes": changes,
-        "polished": polished,
-    }
+    return {"original_chars": len(text), "polished_chars": len(polished), "changes": changes, "polished": polished}
 
 
 # ---------------------------------------------------------------------------
@@ -320,30 +231,25 @@ def docs_polish(text: str) -> dict:
 # ---------------------------------------------------------------------------
 @app.get("/", tags=["Meta"])
 def root():
-    return {
-        "app": APP_NAME,
-        "version": APP_VERSION,
-        "docs": "/api/docs",
-        "redoc": "/api/redoc",
-        "health": "/api/health",
-    }
+    return {"app": APP_NAME, "version": APP_VERSION, "docs": "/api/docs", "redoc": "/api/redoc", "health": "/api/health", "db": "/api/db/status"}
 
 
 @app.get("/api/health", tags=["Health"])
-def health(x_c0_gate: Optional[str] = Header(None, alias="X-C0-Gate")):
-    supabase_configured = bool(os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("NEXT_PUBLIC_SUPABASE_URL"))
+def health():
+    db_status = persistence.get_status()
     return {
         "status": "ok",
         "app": APP_NAME,
         "version": APP_VERSION,
-        "timestamp": _now(),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
         "environment": os.getenv("NODE_ENV", "development"),
         "checks": {
             "api": "ok",
             "c0_gate": "available",
-            "supabase": "configured" if supabase_configured else "not-configured",
-            "vector_store": "pgvector-ready (needs Supabase connection)",
-            "rag": "disabled until OPENAI_API_KEY / embedding endpoint is set",
+            "database": db_status["mode"],
+            "vector": f"pgvector dim={db_status['vector_dim']}" if db_status["mode"] == "postgres-pgvector" else "standby (memory fallback)",
+            "supabase_cloud_configured": db_status["supabase_cloud_configured"],
+            "rag": "online" if db_status["mode"] == "postgres-pgvector" else "standby (memory fallback)",
         },
     }
 
@@ -352,111 +258,94 @@ def health(x_c0_gate: Optional[str] = Header(None, alias="X-C0-Gate")):
 def c0_gate(x_c0_gate: Optional[str] = Header(None, alias="X-C0-Gate")):
     token = os.getenv("C0_GATE_TOKEN") or os.getenv("X_API_KEY") or "local-dev-key"
     if not x_c0_gate or x_c0_gate != token:
-        raise HTTPException(
-            status_code=401,
-            detail={"error": "missing or invalid X-C0-Gate token", "expected_env": "C0_GATE_TOKEN"},
-        )
-    return {
-        "gate": "C0 Primary Gate",
-        "status": "passed",
-        "engine": "C2 Python Engine",
-        "orchestration": "agentic",
-        "allowed_groups": list(FEATURE_GROUPS.keys()),
-        "timestamp": _now(),
-    }
+        raise HTTPException(status_code=401, detail={"error": "missing or invalid X-C0-Gate token", "expected_env": "C0_GATE_TOKEN"})
+    return {"gate": "C0 Primary Gate", "status": "passed", "engine": "C2 Python Engine", "orchestration": "agentic", "allowed_groups": list(FEATURE_GROUPS.keys())}
 
 
 @app.get("/api/version", tags=["DevOps"])
-def version(x_version: Optional[str] = Header(None, alias="X-Version")):
-    return {
-        "version": APP_VERSION,
-        "codename": "Balanced Edition",
-        "started_at": STARTED_AT,
-        "python": os.getenv("PYTHON_VERSION", "3.14+"),
-        "gate_header_received": bool(x_version),
-    }
+def version():
+    return {"version": APP_VERSION, "codename": "Balanced Edition", "started_at": STARTED_AT}
 
 
 # ---------------------------------------------------------------------------
-# Knowledge / Features / PKB
+# Knowledge / Features / PKB / DB
 # ---------------------------------------------------------------------------
 @app.get("/api/feat", tags=["Knowledge"])
-def features(x_feat: Optional[str] = Header(None, alias="X-Feat")):
+def features():
     flat = [f for items in FEATURE_GROUPS.values() for f in items]
     return {"count": len(flat), "groups": FEATURE_GROUPS, "features": flat}
 
 
+@app.get("/api/db/status", tags=["Supabase"])
+def db_status():
+    return persistence.get_status()
+
+
 @app.get("/api/pkb", tags=["Obsidian", "Supabase"])
-def pkb_status(x_version: Optional[str] = Header(None, alias="X-Version")):
-    vault = os.getenv("OBSIDIAN_VAULT_PATH")
+def pkb_status():
+    db_status = persistence.get_status()
     return {
-        "status": "mock-ready",
-        "sync_enabled": bool(vault),
-        "obsidian_vault": vault or "not-set (set OBSIDIAN_VAULT_PATH to enable sync)",
-        "supabase_configured": bool(os.getenv("NEXT_PUBLIC_SUPABASE_URL")),
-        "rag_pipeline": "standby — requires embedding model + PGVector connection",
-        "counts": {"notes_indexed": 0, "vectors_stored": 0, "last_sync": None},
+        "status": "online" if db_status["mode"] == "postgres-pgvector" else "standby",
+        "sync_enabled": bool(os.getenv("OBSIDIAN_VAULT_PATH")),
+        "obsidian_vault": os.getenv("OBSIDIAN_VAULT_PATH") or "not-set",
+        "supabase_configured": db_status["supabase_cloud_configured"],
+        "database": db_status,
+        "rag_pipeline": "pgvector search active" if db_status["mode"] == "postgres-pgvector" else "memory fallback; set DATABASE_URL or Supabase keys",
     }
 
 
 @app.get("/api/auth/status", tags=["Auth"])
 def auth_status():
-    return {
-        "providers": {
-            "supabase": {
-                "configured": bool(os.getenv("NEXT_PUBLIC_SUPABASE_URL")),
-                "url_set": bool(os.getenv("NEXT_PUBLIC_SUPABASE_URL")),
-            },
-            "anonymous_local": True,
-        },
-        "message": "local development mode; set SUPABASE keys to enable real auth",
-    }
+    return {"providers": {"supabase": {"configured": persistence.get_status()["supabase_cloud_configured"]}, "anonymous_local": True}}
 
 
 # ---------------------------------------------------------------------------
-# Conversation / Rooms
+# Conversation / Rooms (persisted)
 # ---------------------------------------------------------------------------
 @app.get("/api/rooms", tags=["Rooms"])
-def list_rooms(x_version: Optional[str] = Header(None, alias="X-Version")):
-    return {"count": len(rooms), "rooms": rooms}
+def list_rooms():
+    return {"count": len(persistence.list_rooms()), "rooms": persistence.list_rooms(), "backend": persistence.get_status()["mode"]}
 
 
 @app.post("/api/rooms", tags=["Rooms"], status_code=201)
 def create_room(payload: RoomCreate):
-    room = {
-        "id": f"room-{uuid.uuid4().hex[:8]}",
-        "name": payload.name,
-        "topic": payload.topic,
-        "created_at": _now(),
-        "isolated_context": True,
-        "messages": 0,
-    }
-    rooms.append(room)
-    return room
+    return persistence.create_room(payload.name, payload.topic)
 
 
 # ---------------------------------------------------------------------------
-# Evidence (5 parts)
+# Evidence 5 parts (persisted)
 # ---------------------------------------------------------------------------
 @app.get("/api/evidence", tags=["Evidence"])
-def evidence_index(x_version: Optional[str] = Header(None, alias="X-Version")):
-    return {"parts": EVIDENCE_PARTS, "record_count": len(evidence_records), "records": evidence_records}
+def evidence_index():
+    records = persistence.list_evidence()
+    return {"parts": EVIDENCE_PARTS, "record_count": len(records), "records": records, "backend": persistence.get_status()["mode"]}
 
 
 @app.post("/api/evidence", tags=["Evidence"], status_code=201)
 def add_evidence(payload: EvidenceCreate):
-    record = {
-        "id": f"ev-{uuid.uuid4().hex[:10]}",
-        "content": payload.content,
-        "source": payload.source,
-        "credibility": payload.credibility,
-        "version": "v1",
-        "verified": False,
-        "created_at": _now(),
-        "citation": f"[{payload.source}] {payload.content[:80]}",
+    return persistence.add_evidence(payload.content, payload.source, payload.credibility)
+
+
+# ---------------------------------------------------------------------------
+# RAG over pgvector
+# ---------------------------------------------------------------------------
+@app.post("/api/rag/ingest", tags=["Obsidian", "Supabase"])
+def rag_ingest(payload: RagIngest):
+    stored = persistence.ingest_document(payload.title, payload.content, payload.source, payload.metadata)
+    return {"stored": True, **stored}
+
+
+@app.post("/api/rag/search", tags=["Obsidian", "Supabase"])
+def rag_search(payload: RagSearch):
+    db_status = persistence.get_status()
+    results = persistence.search_documents(payload.query, payload.top_k)
+    return {
+        "query": payload.query,
+        "engine": db_status["embedding_engine"],
+        "backend": db_status["mode"],
+        "count": len(results),
+        "results": results,
     }
-    evidence_records.append(record)
-    return record
 
 
 # ---------------------------------------------------------------------------
@@ -470,9 +359,7 @@ def shrink(payload: ShrinkRequest):
 
 
 @app.post("/api/helping/{task}", tags=["Helping"])
-def helping(task: Literal["shrink", "refine", "code_check", "docs_polish", "gitignore_gen", "eslint_scan"],
-            payload: HelpingRequest,
-            x_helping: Optional[str] = Header(None, alias="X-Helping")):
+def helping(task: Literal["shrink", "refine", "code_check", "docs_polish", "gitignore_gen", "eslint_scan"], payload: HelpingRequest):
     if task == "shrink":
         if not payload.text:
             raise HTTPException(400, detail="text is required for shrink")
@@ -494,8 +381,7 @@ def helping(task: Literal["shrink", "refine", "code_check", "docs_polish", "giti
     if task == "refine":
         if not payload.text:
             raise HTTPException(400, detail="text is required for refine")
-        polished = docs_polish(payload.text)
-        return {"helper": task, "mode": "self-improve", **polished}
+        return {"helper": task, "mode": "self-improve", **docs_polish(payload.text)}
     raise HTTPException(400, detail=f"unknown task {task}")
 
 
@@ -505,7 +391,7 @@ def gitignore(stack: Literal["node", "python", "both"] = Query("node")):
 
 
 @app.post("/api/eslint", tags=["Helping"])
-def eslint(payload: EslintRequest, x_eslint: Optional[str] = Header(None, alias="X-ESLint")):
+def eslint(payload: EslintRequest):
     return eslint_scan(payload.code)
 
 
@@ -513,7 +399,7 @@ def eslint(payload: EslintRequest, x_eslint: Optional[str] = Header(None, alias=
 # Docs auto-fix comparison
 # ---------------------------------------------------------------------------
 @app.get("/api/docs-fix", tags=["Docs"])
-def docs_fix(x_docs: Optional[str] = Header(None, alias="X-Docs")):
+def docs_fix():
     old_features = ["health", "c0"]
     new_flat = [f for items in FEATURE_GROUPS.values() for f in items]
     added = [f for f in new_flat if f not in old_features]
@@ -521,7 +407,7 @@ def docs_fix(x_docs: Optional[str] = Header(None, alias="X-Docs")):
         "old_version": "v1.5.0",
         "new_version": APP_VERSION,
         "endpoints_old": 2,
-        "endpoints_new": 13,
+        "endpoints_new": 15,
         "features_old": len(old_features),
         "features_new": len(new_flat),
         "added_features": added,

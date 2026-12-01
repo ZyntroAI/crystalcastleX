@@ -1,0 +1,6 @@
+# Optional integrations — install only when the matching env keys are provided
+# PKB + RAG + vector search
+supabase>=2.116
+openai>=1.50
+pgvector>=0.3.6
+tiktoken>=0.7

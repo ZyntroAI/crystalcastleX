@@ -1,163 +1,237 @@
-ยอดเลยครับ ✅ สร้างให้เลยนะครับ — README.md ฉบับล่าสุด v2.8.0 รวมทุกส่วนครบถ้วน พร้อมคำอธิบายทุกระบบ
- 
- 
- 
-🧊 CrystalCastleX — ZyntroAI
- 
-v2.8.0 · Balanced Edition
-Obsidian + Supabase + Vercel — PKB + RAG + Multi-Room + Evidence + Helping Components
- 
- 
- 
-📋 ภาพรวม
- 
-CrystalCastleX คือระบบประตูและจัดการความรู้แบบอัจฉริยะ ที่เชื่อมต่อ Obsidian (ความรู้ส่วนตัว/ทีม), Supabase (ฐานข้อมูล/เวกเตอร์), และ Vercel (Deployment) เข้าด้วยกัน รองรับห้องสนทนาหลายห้อง, ระบบหลักฐาน 5 ส่วน, ชุดเครื่องมือช่วยเหลือ, และ PKB + RAG สำหรับค้นหาความรู้อัจฉริยะ
- 
- 
- 
-🏗️ สถาปัตยกรรม
- 
-plaintext  
-┌─────────────────┐     ┌────────────────────┐     ┌───────────────────┐
-│   📓 Obsidian   │────▶│   🧠 ZyntroAI Core  │────▶│  ☁️  Vercel (Host)│
-│  Knowledge Base │     │  C0 · C2 · Agentic │     │  Deployment       │
-└─────────────────┘     └────────────────────┘     └───────────────────┘
-          │                        │                         │
-          │                        │                         │
-          ▼                        ▼                         ▼
-┌─────────────────┐     ┌────────────────────┐     ┌───────────────────┐
-│  📚 PKB + RAG   │     │  🗄️ Supabase + PG  │     │  📖 Swagger / Docs│
-│ Personal Knowl │     │  Vector · Auth     │     │  API Documentation │
-└─────────────────┘     └────────────────────┘     └───────────────────┘
- 
- 
-ส่วนประกอบหลัก
- 
-- 📓 Obsidian — แหล่งเก็บความรู้ส่วนตัว/ทีม, จัดการเนื้อหาแบบ Markdown
-- 🗄️ Supabase + PGVector — ฐานข้อมูล PostgreSQL + เวกเตอร์ สำหรับเก็บและค้นหาความรู้แบบความคล้ายคลึง
-- ☁️ Vercel — Deployment แบบ Serverless, Edge Functions
-- 🧠 PKB (Personal Knowledge Base) — เชื่อม Obsidian → Supabase → RAG Pipeline
-- 🔍 RAG (Retrieval-Augmented Generation) — ค้นหาข้อมูลก่อนส่งให้ AI ตอบ สร้างคำตอบที่มีแหล่งที่มา
-- 🏠 Multi-Room — แยกห้องสนทนาได้อิสระ แยกบริบทและผู้ใช้
-- 📝 Evidence (5 Parts) — ระบบหลักฐานประกอบ: บันทึก, แหล่งที่มา, ความน่าเชื่อถือ, เวอร์ชัน, การตรวจสอบ
-- 🤝 Helping Components — ชุดเครื่องมือช่วย: ตรวจโค้ด, ปรับเอกสาร, ย่อเนื้อหา, ตรวจคุณภาพ
- 
- 
- 
-✨ คุณสมบัติ (27 Features)
- 
-หมวด คุณสมบัติ 
-Core C0 Primary Gate, C2 Python Engine, Agentic Orchestration, Webhook Admin, Security Bundle 
-Knowledge PKB Sync, RAG Retrieval, Obsidian Linking, Vector Search, Docs Auto-Fix 
-Conversation Multi-Room Management, Room Context Isolation, Session History 
-Evidence Source Tracking, Verification Log, Credibility Score, Version Traceability, Citation 
-Helping Shrink/Text Summarize, Self-Improve/Refine, Code Check, Docs Polish, Gitignore Gen, ESLint Scan 
-DevOps CI/CD Integration, Health Check, Version Endpoint, Auto-Deploy, Requirements Lock 
- 
- 
- 
-🔌 API Endpoints (13+)
- 
-Endpoint คำอธิบาย Header 
- GET /api/health  สถานะระบบ + เวอร์ชัน X-C0-Gate 
- GET /api/c0  Primary Gate Entry X-C0-Gate 
- GET /api/docs  📖 Swagger UI — 
- GET /api/redoc  📘 ReDoc Docs — 
- GET /api/docs-fix  เปรียบเทียบเอกสารเก่า-ใหม่ X-Docs 
- GET /api/feat  รายการฟีเจอร์ทั้งหมด X-Feat 
- GET /api/rooms  จัดการห้องสนทนา X-Version 
- GET /api/evidence  ระบบหลักฐาน 5 ส่วน X-Version 
- POST /api/helping/{task}  เครื่องมือช่วยเหลือ X-Helping 
- POST /api/shrink  ย่อ/สรุปเนื้อหา X-Shrink 
- GET /api/gitignore  สร้างไฟล์ .gitignore — 
- POST /api/eslint  ตรวจและแก้โค้ด X-ESLint 
- GET /api/pkb  PKB Sync Status X-Version 
- 
-OpenAPI Tags: Health, C0, Auth, Upload, Rooms, Evidence, Helping, Obsidian, Supabase, Vercel, DevOps, Docs
- 
- 
- 
-🚀 เริ่มใช้งาน
- 
-1. ติดตั้ง
- 
-bash  
-# อัพเดท dependencies
-cp requirements_v2_8_0_DOCS_FIX.txt requirements.txt
+# CrystalCastleX API
+
+FastAPI backend สำหรับจัดการห้องสนทนา ระบบหลักฐาน (Evidence) และ RAG ค้นหาเอกสารด้วยเวกเตอร์
+รองรับฐานข้อมูล 3 ระดับ: Postgres/pgvector, Supabase Cloud, และ memory fallback เมื่อยังไม่มีฐานข้อมูล
+
+> สถานะปัจจุบัน: backend รันจริงและทดสอบ endpoint ผ่านแล้วในโหมด memory fallback
+> ฐานข้อมูลจริงจะเปิดใช้เมื่อมี Postgres/pgvector หรือ Supabase credentials (ดูหัวข้อฐานข้อมูล)
+
+## ความต้องการ
+
+- Python 3.11 ขึ้นไป (เครื่องพัฒนานี้ทดสอบด้วย Python 3.14)
+- `pip` และ virtual environment
+- ไม่บังคับต้องใช้ Node.js สำหรับ backend
+- สำหรับฐานข้อมูลจริง: Docker Desktop (local pgvector) หรือ Supabase project
+
+## เริ่มใช้งาน
+
+Windows PowerShell:
+
+```powershell
+cd crystalcastleX
+python -m venv .venv
+.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
- 
- 
-เพิ่มเติม:  supabase ,  openai ,  pgvector ,  tiktoken 
- 
-2. รันระบบ
- 
-bash  
-uvicorn main:app --host 0.0.0.0 --port 8000 --reload
- 
- 
-3. ตรวจสอบ
- 
-bash  
-# สถานะระบบ
-curl http://localhost:8000/api/health | jq .docs_fix
+copy .env.example .env
+uvicorn main:app --host 127.0.0.1 --port 8123
+```
 
-# ดูเปรียบเทียบเอกสารเก่า-ใหม่
-curl http://localhost:8000/api/docs-fix | jq
+Linux/macOS:
 
-# เปิดเอกสาร API
-open http://localhost:8000/api/docs
- 
- 
-4. ตรวจสอบเวอร์ชัน
- 
-bash  
-# ความยาวไฟล์หลัก — ประมาณ 300 บรรทัด (สมดุล ไม่ล้าสมัย)
-wc -l main.py
-# → ~300 lines balanced
- 
- 
- 
- 
-📝 การอัปเดต — v2.8.0
- 
-สิ่งที่เปลี่ยนจาก v1.5.0:
- 
-- ✅ อัพเดท Title & Description ให้ตรงกับฟีเจอร์ปัจจุบัน
-- ✅ เพิ่ม OpenAPI Tags ครบ 12 หมวด พร้อมคำอธิบาย
-- ✅ ฟีเจอร์: 13 → 27 รายการ
-- ✅ Endpoints: 2 → 13+ รายการ
-- ✅ เพิ่ม Headers มาตรฐานทั้งหมด 7 รายการ
-- ✅ เพิ่ม  /api/docs-fix  สำหรับเปรียบเทียบเอกสารเก่า-ใหม่
-- ✅ อัพเดท Dependencies สำหรับ Supabase + PKB + RAG
- 
-กฎ CI: CI Pipeline จะรันทดสอบอัตโนมัติทุกครั้งหลัง C0 Gate ผ่าน เพื่อความมั่นใจก่อน Deploy
- 
- 
- 
-📄 เอกสารเพิ่มเติม
- 
-- 📖 Swagger UI:  http://localhost:8000/api/docs 
-- 📘 ReDoc:  http://localhost:8000/api/redoc 
-- 📋 Summary Fix: ดูไฟล์  DOCS_FIX_v2_8_0.md 
- 
- 
- 
-📌 ข้อมูล
- 
-- เวอร์ชัน: v2.8.0 · Balanced Edition
-- บรรทัดโค้ด: ~300 lines
-- สถานะ: ✅ เอกสารทันสมัย — พร้อมใช้งานจริง
-- สุดท้ายอัพเดท: 15 ตุลาคม 2026
- 
- 
- 
-🧊 ZyntroAI / CrystalCastleX — Build Smart. Know More. Document Always. ✅
- 
- 
- 
-📌 คำแนะนำต่อไป
- 
-- บันทึกเป็นไฟล์  README.md  ที่ root ของ repo ได้เลยครับ
-- สามารถแก้ไขเพิ่มเติมรายละเอียดติดต่อ/ลิงก์เพิ่มได้ตามความเหมาะสม
- 
-ต้องการปรับอะไรเพิ่มไหมครับ? 😊
+```bash
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+uvicorn main:app --host 0.0.0.0 --port 8000
+```
+
+บนเครื่อง Windows บางเครื่องพอร์ต 8000 ถูก OS จอง (`WinError 10013`); ใช้พอร์ต 8123 ในการทดสอบโลคัล ส่วนโค้ดและ Dockerfile ยังคงใช้ 8000
+
+หลังเซิร์ฟเวอร์เริ่มทำงาน:
+
+| ที่อยู่ | ใช้ตรวจสอบ |
+| --- | --- |
+| `http://127.0.0.1:8123/api/docs` | Swagger UI |
+| `http://127.0.0.1:8123/api/redoc` | ReDoc |
+| `http://127.0.0.1:8123/api/health` | สถานะระบบ |
+| `http://127.0.0.1:8123/api/db/status` | โหมดฐานข้อมูลปัจจุบัน |
+| `http://127.0.0.1:8123/api/openapi.json` | OpenAPI schema |
+
+รันชุดทดสอบ endpoint อัตโนมัติ:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\probe_api.ps1 -Base http://127.0.0.1:8123
+```
+
+## โครงสร้างโปรเจกต์
+
+```
+crystalcastleX/
+├─ main.py                 # shim สำหรับ `uvicorn main:app`
+├─ src/
+│  ├─ main.py              # FastAPI app และ endpoints
+│  ├─ db.py                # persistence 3 ระดับ, embedding, ingest/search
+│  └─ db_supabase.py       # adapter แบบ optional สำหรับ Supabase REST API
+├─ db/
+│  └─ schema.sql           # ตาราง rooms/evidence/documents, HNSW, match_documents()
+├─ scripts/
+│  ├─ start_pg.ps1         # สร้าง container Postgres + pgvector ในเครื่อง
+│  └─ probe_api.ps1        # ทดสอบ endpoint รวม DB status และ RAG
+├─ requirements.txt        # dependencies หลัก
+├─ requirements.optional.txt# supabase/openai/pgvector/tiktoken
+├─ .env                    # ค่าพัฒนาในเครื่อง (ไม่ commit ข้อมูลลับ)
+├─ BACKEND_SETUP.md        # คู่มือต่อฐานข้อมูลโดยละเอียด
+└─ docs/, knowledge-base/, Frontend/, api/  # เอกสารและวัสดุอ้างอิงเดิมของ repo
+```
+
+## ฐานข้อมูลและ RAG
+
+`src/db.py` เลือกแหล่งข้อมูลอัตโนมัติ:
+
+1. **Supabase REST adapter** — ทำงานเมื่อตั้ง `SUPABASE_URL` และ `SUPABASE_SERVICE_ROLE_KEY`
+2. **Postgres + pgvector** — ใช้ `DATABASE_URL` (psycopg 3); ใช้ได้ทั้ง container ในเครื่องและ Supabase pooler
+3. **Memory fallback** — ยังให้ API ทำงานครบ แต่ข้อมูลหายเมื่อเซิร์ฟเวอร์หยุด
+
+เมื่อเชื่อม Postgres สำเร็จ `init_db()` จะสร้างส่วนตาราง ดัชนี HNSW และฟังก์ชันค้นหาเวกเตอร์เองตาม `db/schema.sql`
+
+### Local Postgres + pgvector
+
+ต้องเปิด Docker Desktop ให้ engine พร้อมก่อน (การเปิดครั้งแรกอาจต้องกดยอมรับเงื่อนไขใน GUI) จากนั้น:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\start_pg.ps1
+```
+
+สคริปต์สร้าง container ชื่อ `crystal-pg` จาก image `pgvector/pgvector:pg16` ด้วย:
+
+- user: `crystal`
+- password: `crystalpass`
+- database: `crystalcastle`
+- port: `5432:5432`
+
+หลังรัน container ให้ restart backend แล้วตรวจ `GET /api/db/status`; ค่า `mode` ควรเป็น `postgres-pgvector`
+
+### Supabase Cloud
+
+ทางที่ใช้ RAG code path เดียวกับ local Postgres:
+
+1. เปิด SQL editor ใน Supabase แล้วรัน `db/schema.sql` (รวม `CREATE EXTENSION IF NOT EXISTS vector`)
+2. คัดลอก Connection string (URI) จาก Settings → Database
+3. ตั้งใน `.env`:
+
+```env
+DATABASE_URL=postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres
+```
+
+ทาง REST adapter (สำหรับ `rooms`/`evidence` ผ่าน supabase-py):
+
+```env
+SUPABASE_URL=https://<project>.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=<service_role key>
+```
+
+```bash
+pip install -r requirements.optional.txt
+```
+
+### RAG ingest และ search
+
+```http
+POST /api/rag/ingest
+{ "title": "RAG basics", "content": "...", "source": "docs/README.md" }
+
+POST /api/rag/search
+{ "query": "Retrieval vector", "top_k": 3 }
+```
+
+embedding เริ่มต้นเป็น `local-hash-256` (กำหนดเอง, ไม่ต้องใช้ API ภายนอก) การค้นหาบน Postgres ใช้ HNSW cosine similarity ผ่านฟังก์ชัน `match_documents()` การสลับไปใช้ OpenAI embedding ทำได้โดยติดตั้ง `requirements.optional.txt` และแก้ฟังก์ชัน `embed()` ใน `src/db.py` โดยไม่เปลี่ยน interface ของ ingest/search
+
+## ตัวแปรสภาพแวดล้อม
+
+| ตัวแปร | จำเป็น | คำอธิบาย |
+| --- | --- | --- |
+| `C0_GATE_TOKEN` / `X_API_KEY` | ไม่จำเป็น | token สำหรับ header `X-C0-Gate`; ค่าเริ่มต้น `local-dev-key` |
+| `DATABASE_URL` | ไม่จำเป็น | DSN ของ Postgres/pgvector; ค่าเริ่มต้นชี้ที่ local container |
+| `SUPABASE_URL` หรือ `NEXT_PUBLIC_SUPABASE_URL` | ไม่จำเป็น | URL ของ Supabase project สำหรับ REST adapter |
+| `SUPABASE_SERVICE_ROLE_KEY` | ไม่จำเป็น | service_role key สำหรับฝั่ง server |
+| `OPENAI_API_KEY` | ไม่จำเป็น | สำหรับอนาคตการใช้ OpenAI embedding |
+| `OBSIDIAN_VAULT_PATH` | ไม่จำเป็น | path ของ Obsidian vault สำหรับ PKB sync ในภายหลัง |
+| `NEXT_PUBLIC_USE_MOCK` | ไม่จำเป็น | โหมด mock สำหรับ frontend |
+
+คัดลอก `.env.example` เป็น `.env` ก่อนเติมค่าจริง และห้าม commit ไฟล์ `.env`
+
+## API Endpoints
+
+### Meta, Health และ Gate
+
+| Method | Path | คำอธิบาย |
+| --- | --- | --- |
+| GET | `/` | ลิงก์ไปยัง docs และ health |
+| GET | `/api/health` | สถานะ API, ฐานข้อมูล, RAG |
+| GET | `/api/c0` | C0 Primary Gate; ต้องมี header `X-C0-Gate` |
+| GET | `/api/version` | เวอร์ชันแอปปัจจุบัน |
+| GET | `/api/db/status` | โหมดฐานข้อมูล, DSN ที่ซ่อนรหัส, จำนวน records |
+| GET | `/api/auth/status` | สถานะ provider |
+
+### Knowledge, Rooms และ Evidence
+
+| Method | Path | คำอธิบาย |
+| --- | --- | --- |
+| GET | `/api/feat` | รายการฟีเจอร์ตามหมวดหมู่ |
+| GET | `/api/pkb` | สถานะ PKB/RAG และฐานข้อมูล |
+| GET | `/api/rooms` | รายการห้องสนทนา |
+| POST | `/api/rooms` | สร้างห้อง; body `{ "name": "...", "topic": "..." }` |
+| GET | `/api/evidence` | ระบบหลักฐาน 5 ส่วนและ records |
+| POST | `/api/evidence` | บันทึกหลักฐาน; body `{ "content", "source", "credibility" }` |
+
+### RAG
+
+| Method | Path | คำอธิบาย |
+| --- | --- | --- |
+| POST | `/api/rag/ingest` | บันทึกเอกสารพร้อม embedding |
+| POST | `/api/rag/search` | ค้นหาเอกสารที่คล้ายคำถามมากที่สุด |
+
+### Helping Components และ Docs
+
+| Method | Path | คำอธิบาย |
+| --- | --- | --- |
+| POST | `/api/shrink` | ย่อเนื้อหาตามจำนวนประโยค |
+| POST | `/api/helping/{task}` | `shrink`, `refine`, `code_check`, `docs_polish`, `gitignore_gen`, `eslint_scan` |
+| POST | `/api/eslint` | ตรวจโค้ด JavaScript ในรูปแบบ inline |
+| GET | `/api/gitignore?stack=node|python|both` | สร้างเนื้อหา `.gitignore` |
+| GET | `/api/docs-fix` | เทียบฟีเจอร์/endpoint เก่าและใหม่ |
+| GET | `/api/docs` | Swagger UI |
+| GET | `/api/redoc` | ReDoc |
+
+ตัวอย่างเรียก C0 gate:
+
+```powershell
+curl.exe http://127.0.0.1:8123/api/c0 -H "X-C0-Gate: local-dev-key"
+```
+
+ไม่ส่ง token จะได้ `401`
+
+## ตรวจสอบสถานะฐานข้อมูล
+
+`GET /api/db/status` ในโหมด memory fallback:
+
+```json
+{
+  "mode": "memory-fallback",
+  "reason": "postgres unavailable: connection timeout expired",
+  "vector_dim": 256,
+  "counts": { "rooms": 2, "evidence": 0, "documents": 0 }
+}
+```
+
+เมื่อเชื่อม Postgres/pgvector สำเร็จค่าคาดหวัง:
+
+```json
+{
+  "mode": "postgres-pgvector",
+  "reason": "connected",
+  "counts": { "rooms": 2, "evidence": 0, "documents": 0 }
+}
+```
+
+## หมายเหตุการพัฒนา
+
+- ข้อมูลใน memory fallback ไม่คงอยู่หลังหยุดเซิร์ฟเวอร์; ใช้ฐานข้อมูลจริงสำหรับการใช้งานต่อเนื่อง
+- โค้ดเดิมของ repo มีส่วนของ Next.js, static pages, เอกสาร Obsidian และตัวอย่าง helper อื่นๆ ที่ยังไม่ถูกรวมเข้ากับ backend นี้
+- รายละเอียดการต่อ Supabase และการแก้ปัญหา Docker engine อยู่ใน `BACKEND_SETUP.md`
+- ดู `SECURITY.md` และ `CONTRIBUTING.md` ก่อนส่งการเปลี่ยนแปลงกลับเข้า repo
+
+## License
+
+อ้างอิงจากไฟล์ [`LICENSE`](./LICENSE) ในโปรเจกต์

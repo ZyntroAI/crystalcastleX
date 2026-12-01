@@ -1,5 +1,3 @@
-File created successfully at: C:\Users\SNAP\Dola\chats\2026-12-01\new-chat-2\crystalcastleX\db\schema.sql
-
 -- CrystalCastleX — local Postgres + pgvector schema
 -- Applied automatically on backend startup when DATABASE_URL points to Postgres.
 -- Compatible with Supabase Postgres (same vector extension) when using cloud keys.

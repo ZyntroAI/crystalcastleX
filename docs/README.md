@@ -6,6 +6,57 @@ FastAPI backend สำหรับจัดการห้องสนทนา 
 > สถานะปัจจุบัน: backend รันจริงและทดสอบ endpoint ผ่านแล้วในโหมด memory fallback
 > ฐานข้อมูลจริงจะเปิดใช้เมื่อมี Postgres/pgvector หรือ Supabase credentials (ดูหัวข้อฐานข้อมูล)
 
+## สถาปัตยกรรม
+
+```text
+┌─────────────────────────────────────────────────────────────────┐
+│ Clients                                                          │
+│ Browser · curl · static web UI                                   │
+│ Swagger UI /api/docs · ReDoc /api/redoc                          │
+└───────────────────────────────┬─────────────────────────────────┘
+                                │ HTTP/JSON; header X-C0-Gate on /api/c0
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ FastAPI app — src/main.py (uvicorn main:app)                    │
+│ CORS middleware · lifespan calls init_db() on startup            │
+│ Routes: Health · C0 Gate · Rooms · Evidence · RAG · Helping     │
+└───────────────────────────────┬─────────────────────────────────┘
+                                │ persistence calls
+                                ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ Persistence layer — src/db.py                                    │
+│ local-hash-256 embeddings · ingest_document() · search_documents()│
+│ Storage: Postgres/pgvector → memory fallback                     │
+│ Optional: Supabase REST adapter (db_supabase.py)                 │
+└───────────────┬───────────────────────────────┬───────────────────┘
+                │                               │
+                ▼                               ▼
+┌───────────────────────────┐   ┌───────────────────────────────────┐
+│ Supabase Cloud            │   │ Local Postgres + pgvector         │
+│ db_supabase.py (optional) │   │ container: crystal-pg            │
+│ REST: rooms / evidence    │   │ documents vector(256) + HNSW      │
+└───────────────────────────┘   │ match_documents() via psycopg 3   │
+                                └───────────────────────────────────┘
+```
+
+ลำดับการเลือกแหล่งข้อมูลในโค้ดจริง:
+
+```text
+Startup / request
+       │
+       ▼
+ init_db() / db.*() in src/db.py
+       │
+       ├─ read SUPABASE_URL + SUPABASE_SERVICE_ROLE_KEY
+       │        └─ both present → db_supabase.py marked available
+       │
+       └─ try DATABASE_URL (local container or Supabase pooler)
+                ├─ reachable → psycopg 3 connects; apply db/schema.sql
+                └─ unreachable → memory fallback (in-process lists)
+```
+
+`DATABASE_URL` ชี้ local pgvector container หรือ Supabase Postgres pooler ก็ใช้ code path psycopg/pgvector เดียวกัน ส่วน `db_supabase.py` เป็น adapter เสริมผ่าน REST API เมื่อมี service role key
+
 ## ความต้องการ
 
 - Python 3.11 ขึ้นไป (เครื่องพัฒนานี้ทดสอบด้วย Python 3.14)

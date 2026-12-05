@@ -1,0 +1,33 @@
+-- Cron Jobs Table
+CREATE TABLE IF NOT EXISTS cron_jobs (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL UNIQUE,
+  label       TEXT NOT NULL,
+  enabled     BOOLEAN NOT NULL DEFAULT false,
+  cron_expr   TEXT NOT NULL,
+  description TEXT,
+  last_run    TIMESTAMPTZ,
+  next_run    TIMESTAMPTZ,
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Cron Logs Table
+CREATE TABLE IF NOT EXISTS cron_logs (
+  id          TEXT PRIMARY KEY,
+  level       TEXT NOT NULL,
+  message     TEXT NOT NULL,
+  details     JSONB,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Index for faster log queries
+CREATE INDEX IF NOT EXISTS idx_cron_logs_created_at ON cron_logs(created_at DESC);
+
+-- Enable Row Level Security
+ALTER TABLE cron_jobs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE cron_logs ENABLE ROW LEVEL SECURITY;
+
+-- Policy: Allow public read/write (since anon key is used with RLS enabled)
+-- ⚠️ In production, restrict this to authenticated users only
+CREATE POLICY "Full access" ON cron_jobs FOR ALL USING (true);
+CREATE POLICY "Full access" ON cron_logs FOR ALL USING (true);

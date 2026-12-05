@@ -1,47 +1,126 @@
-name: CI - Enhanced with Performance Optimizations
+name: CI — Enhanced with Performance Optimizations
+run-name: 🚀 CI — ${{ github.event_name }} @ ${{ github.ref_name }}
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
-    branches: [main]
+    branches: [main, develop]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
-    name: Build & Test
+    name: 🧪 Build & Test
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - name: 📥 Checkout code
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      # ──────────────────────────────────────────────
+      # Python Setup
+      # ──────────────────────────────────────────────
+      - name: 🐍 Set up Python 3.11
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
           cache: 'pip'
 
-      - name: Cache dependencies
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt') }}
-          restore-keys: |
-            ${{ runner.os }}-pip-
-
-      - name: Install dependencies
+      - name: 📦 Install Python dependencies
         run: |
           python -m pip install --upgrade pip setuptools wheel
           pip install -r requirements.txt --quiet
 
-      - name: Run tests with high performance
-        run: |
-          pytest -v --cov=. --cov-report=xml --parallel -n auto
+      # ──────────────────────────────────────────────
+      # Node.js / Frontend (optional — remove if not needed)
+      # ──────────────────────────────────────────────
+      - name: 🟦 Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
 
-      - name: Build optimized
+      - name: 📦 Install npm dependencies
+        run: npm ci
+
+      # ──────────────────────────────────────────────
+      # Go / Backend (optional — remove if not needed)
+      # ──────────────────────────────────────────────
+      - name: 🐹 Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
+
+      - name: 📦 Install Go dependencies
+        run: go mod download
+
+      # ──────────────────────────────────────────────
+      # Linting & Type Checks
+      # ──────────────────────────────────────────────
+      - name: ✅ Lint Python
         run: |
-          python build.py --optimize
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+        continue-on-error: true
+
+      - name: ✅ Lint & type-check TypeScript
+        run: |
+          npm run lint
+          npx tsc --noEmit
+        continue-on-error: true
+
+      - name: ✅ Lint Go
+        run: go vet ./...
+        continue-on-error: true
+
+      # ──────────────────────────────────────────────
+      # Run Tests
+      # ──────────────────────────────────────────────
+      - name: 🧪 Run Python tests
+        run: |
+          pytest -v --cov=. --cov-report=xml --cov-report=term-missing -n auto --dist=loadfile
+
+      - name: 🧪 Run TypeScript tests
+        run: npm test -- --passWithNoTests
+
+      - name: 🧪 Run Go tests with race detection
+        run: go test -v -race ./...
+
+      # ──────────────────────────────────────────────
+      # Build
+      # ──────────────────────────────────────────────
+      - name: 🏗️ Build (Python)
+        run: python build.py --optimize
+        if: fileExists('build.py')
+
+      - name: 🏗️ Build (Frontend)
+        run: npm run build
+        if: fileExists('package.json')
+
+      # ──────────────────────────────────────────────
+      # Upload Artifacts
+      # ──────────────────────────────────────────────
+      - name: 📤 Upload test coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage.xml
+          retention-days: 7
+        if: success()
+
+      - name: 📤 Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-output
+          path: |
+            dist/
+            build/
+          retention-days: 7
+        if: success()

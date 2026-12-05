@@ -1,4 +1,3 @@
-
 {
   "compilerOptions": {
     "target": "ES2022",
@@ -12,15 +11,18 @@
     "isolatedModules": true,
     "jsx": "preserve",
     "incremental": true,
-    "plugins": [
-      { "name": "next" }
-    ],
+    "skipLibCheck": true,
+    "allowJs": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "plugins": [{ "name": "next" }],
     "baseUrl": ".",
     "paths": {
       "@/*": ["./*"],
       "@/core/*": ["./app/core/*"],
       "@/data/*": ["./app/data/*"],
-      "@/features/*": ["./app/feature/*"],
+      "@/features/*": ["./app/features/*"],
       "@/dashboard/*": ["./app/dashboard/*"],
       "@/studio/*": ["./app/studio/*"],
       "@/components/*": ["./app/components/*"]
@@ -33,5 +35,5 @@
     "**/*.ts",
     "**/*.tsx"
   ],
-  "exclude": ["node_modules"]
+  "exclude": ["node_modules", "dist"]
 }

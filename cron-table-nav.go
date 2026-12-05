@@ -1,4 +1,13 @@
 package main
+import _ "github.com/joho/godotenv/autoload"
+
+// or explicitly:
+import "github.com/joho/godotenv"
+
+func main() {
+	_ = godotenv.Load() // Loads .env if present
+	// ... rest of main
+}
 
 import (
 	"encoding/json"

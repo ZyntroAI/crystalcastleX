@@ -25,40 +25,41 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.2.0
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0   # Scan full history
 
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@809151d024e2f910c0c1034a60c6a408d345e229 # v2.10.0
+        uses: gitleaks/gitleaks-action@v2
         with:
           no-banner: true
           redact: true
-          # exit-code: '1'  # Uncomment → FAIL build on leaks found
+          # exit-code: '1'  # Uncomment → FAIL workflow if secrets are found
 
   trivy:
     name: 🛡️ Vulnerability & Secret Scan
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.2.0
+        uses: actions/checkout@v6
 
-      - name: Run Trivy Scan
-        uses: aquasecurity/trivy-action@18f1fe93efb18990a69c4e319d216243c549c580 # v0.28.0
+      - name: Run Trivy Repository Scan
+        uses: aquasecurity/trivy-action@master
         with:
           scan-type: 'repo'
-          scanners: 'vuln,secret,config'   # Added config misconfig scan
+          scanners: 'vuln,secret,config'
           severity: 'CRITICAL,HIGH,MEDIUM'
           format: 'sarif'
           output: 'trivy-results.sarif'
           hide-progress: true
 
-      - name: Upload to GitHub Security
-        uses: github/codeql-action/upload-sarif@4dd16135b69832d1efb7b37e36f1e0c5f9f01a84 # v3.28.0
+      - name: Upload SARIF to GitHub Security
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: 'trivy-results.sarif'
-          category: 'trivy-repo'
+          category: 'trivy/repo'
+          wait-for-processing: true
 
   dependency-review:
     name: 📦 Dependency Review
@@ -66,15 +67,15 @@ jobs:
     if: github.event_name == 'pull_request'
     steps:
       - name: Checkout
-        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf3332 # v4.2.0
+        uses: actions/checkout@v6
 
       - name: Review Dependency Changes
-        uses: actions/dependency-review-action@72eb3ec98690805102a86b0a8e466541018099b # v4.5.0
+        uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: moderate
           license-check: true
           verbose: true
-          comment-summary-in-pr: always   # Post results directly in PR
+          comment-summary-in-pr: always
 
   summary:
     name: 📊 Security Scan Summary
@@ -82,9 +83,14 @@ jobs:
     needs: [gitleaks, trivy, dependency-review]
     if: always()
     steps:
-      - name: Final Status
+      - name: Display Results
         run: |
-          echo "🔒 All security scans completed!"
-          echo "Gitleaks:   ${{ needs.gitleaks.result == 'success' && '✅ PASS' || '⚠️  Check details' }}"
-          echo "Trivy:      ${{ needs.trivy.result == 'success' && '✅ PASS' || '⚠️  Check details' }}"
-          echo "Dep Review: ${{ needs.dependency-review.result == 'success' && '✅ PASS' || needs.dependency-review.result == 'skipped' && '⏭️  Skipped (not PR)' || '⚠️  Check details' }}"
+          echo "=========================================="
+          echo " 🔒 SECURITY SCAN RESULTS SUMMARY"
+          echo "=========================================="
+          echo "🕵️ Gitleaks:        ${{ needs.gitleaks.result == 'success' && '✅ PASS' || '⚠️ COMPLETE — check warnings' }}"
+          echo "🛡️ Trivy:          ${{ needs.trivy.result == 'success' && '✅ PASS' || '⚠️ COMPLETE — check warnings' }}"
+          echo "📦 Dep Review:     ${{ needs.dependency-review.result == 'success' && '✅ PASS' || needs.dependency-review.result == 'skipped' && '⏭️ SKIPPED (not a pull request)' || '⚠️ COMPLETE — check warnings' }}"
+          echo "=========================================="
+          echo "All scans completed! Check the Security tab for full details."
+          echo "https://github.com/${{ github.repository }}/security/code-scanning"

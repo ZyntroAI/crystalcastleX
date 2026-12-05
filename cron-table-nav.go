@@ -19,6 +19,31 @@ import (
 	"sync"
 	"time"
 )
+func healthHandler(w http.ResponseWriter, r *http.Request) {
+	mu.RLock()
+	jobsTotal := len(jobs)
+	jobsEnabled := 0
+	for _, j := range jobs {
+		if j.Enabled {
+			jobsEnabled++
+		}
+	}
+	logsCount := len(logs)
+	mu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":       "ok",
+		"timestamp":    time.Now().UTC(),
+		"jobs_total":   jobsTotal,
+		"jobs_enabled": jobsEnabled,
+		"logs_count":   logsCount,
+		"cron_running": croner != nil,
+	})
+}
+
+// Add to setupRoutes:
+// mux.HandleFunc("/health", healthHandler)
 
 // 🧱 โครงสร้างข้อมูล
 type CronJob struct {

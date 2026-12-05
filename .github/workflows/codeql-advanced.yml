@@ -6,8 +6,11 @@ on:
       - main
       - develop
   pull_request:
+    branches:
+      - main
+      - develop
   schedule:
-    - cron: '30 15 * * 1'  # Run every Monday at 15:30 UTC
+    - cron: '30 15 * * 1'  # Every Monday at 15:30 UTC
 
 permissions:
   contents: read
@@ -22,20 +25,37 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     failure-strategy: continue
 
     strategy:
       fail-fast: false
       matrix:
-        language: [javascript-typescript, python]
-        build-mode: [none]
+        language:
+          - javascript-typescript
+          - python
+          - go
+        build-mode:
+          - none
+        include:
+          # Go needs autobuild mode for accurate results
+          - language: go
+            build-mode: autobuild
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 2
+          show-progress: false
+
+      # Optional: Set up language environments if needed
+      - name: Set up Go
+        if: matrix.language == 'go'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: true
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v4
@@ -43,14 +63,19 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
 
+      - name: Autobuild
+        if: matrix.build-mode == 'autobuild'
+        uses: github/codeql-action/autobuild@v4
+
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@v4
         with:
           category: "/language:${{ matrix.language }}"
 
-      - name: Upload SARIF results
-        uses: github/codeql-action/upload-sarif@v4
+      - name: Upload SARIF to GitHub Security
         if: always()
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: ${{ matrix.language }}
-          retention-days: 30
+          retention-days: 90
+          wait-for-processing: true

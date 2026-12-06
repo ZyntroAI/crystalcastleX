@@ -1,0 +1,17 @@
+.card {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 16px;
+  background: #fff;
+}
+
+.card-title {
+  margin-bottom: 12px;
+  font-size: 18px;
+}
+
+.card-footer {
+  margin-top: 12px;
+  font-size: 14px;
+  color: #555;
+}

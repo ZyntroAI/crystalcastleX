@@ -1,0 +1,21 @@
+.datatable-filter {
+  margin-bottom: 10px;
+  padding: 8px;
+  width: 200px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th {
+  cursor: pointer;
+  background: #f8f9fa;
+  padding: 10px;
+}
+
+td {
+  padding: 10px;
+  border-top: 1px solid #eee;
+}

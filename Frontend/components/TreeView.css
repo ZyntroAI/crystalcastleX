@@ -1,0 +1,14 @@
+.tree-node {
+  margin-left: 12px;
+}
+
+.tree-label {
+  cursor: pointer;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.tree-children {
+  margin-left: 16px;
+}

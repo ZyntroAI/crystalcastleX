@@ -1,0 +1,21 @@
+.tab-list {
+  display: flex;
+  gap: 12px;
+  border-bottom: 1px solid #ddd;
+}
+
+.tab-btn {
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.tab-btn.active {
+  border-bottom: 2px solid #007bff;
+  font-weight: bold;
+}
+
+.tab-panel {
+  padding: 16px 0;
+}

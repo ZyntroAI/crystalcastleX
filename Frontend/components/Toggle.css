@@ -1,0 +1,22 @@
+.toggle {
+  position: relative;
+  width: 40px;
+  height: 20px;
+}
+
+.toggle input {
+  display: none;
+}
+
+.slider {
+  position: absolute;
+  background: #ccc;
+  border-radius: 20px;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+input:checked + .slider {
+  background: #007bff;
+}

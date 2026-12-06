@@ -1,0 +1,6 @@
+textarea {
+  padding: 10px;
+  border-radius: 4px;
+  border: 1px solid #ccc;
+  min-height: 80px;
+}

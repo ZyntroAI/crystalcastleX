@@ -1,0 +1,23 @@
+.stepper {
+  display: flex;
+  gap: 20px;
+}
+
+.step {
+  text-align: center;
+}
+
+.step-number {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #ddd;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.step.active .step-number {
+  background: #007bff;
+  color: white;
+}

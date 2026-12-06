@@ -1,0 +1,9 @@
+.list {
+  padding: 0;
+  list-style: none;
+}
+
+.list-item {
+  padding: 8px 0;
+  border-bottom: 1px solid #eee;
+}

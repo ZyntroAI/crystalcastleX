@@ -1,0 +1,14 @@
+.breadcrumbs {
+  font-size: 14px;
+  color: #555;
+}
+
+.breadcrumbs a {
+  color: #007bff;
+  text-decoration: none;
+}
+
+.separator {
+  margin: 0 8px;
+  color: #999;
+}

@@ -1,0 +1,17 @@
+.accordion-item {
+  border-bottom: 1px solid #ddd;
+}
+
+.accordion-header {
+  width: 100%;
+  padding: 12px;
+  background: #f8f9fa;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.accordion-body {
+  padding: 12px;
+  background: #fff;
+}

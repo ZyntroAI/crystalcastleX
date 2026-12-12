@@ -1,0 +1,12 @@
+/* components/Card/Card.css */
+.card {
+  border: 1px solid #eee;
+  padding: 16px;
+  border-radius: 8px;
+  background: white;
+}
+
+.card-title {
+  margin-bottom: 8px;
+  font-size: 18px;
+}

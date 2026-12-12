@@ -10,7 +10,6 @@ Usage:
 import os
 import stat
 import sys
-import textwrap
 
 # ── ANSI Colors ───────────────────────────────────────────────
 GREEN  = "\033[92m"

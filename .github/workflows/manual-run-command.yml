@@ -5,7 +5,7 @@ on:
       command_type:
         description: 'เลือกคำสั่งที่ต้องการรัน'
         required: true
-        default: 'test'
+        default: 'test_scripts'
         type: choice
         options:
           - migrate_codeowners  # สั่งย้ายและจัดการไฟล์

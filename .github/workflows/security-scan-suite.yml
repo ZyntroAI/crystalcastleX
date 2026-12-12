@@ -74,7 +74,6 @@ jobs:
         with:
           fail-on-severity: moderate
           license-check: true
-          verbose: true
           comment-summary-in-pr: always
 
   summary:

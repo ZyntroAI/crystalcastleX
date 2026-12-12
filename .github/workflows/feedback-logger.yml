@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           ref: ${{ github.head_ref }} # ← check out the PR branch, not detached HEAD
 
@@ -94,6 +94,8 @@ jobs:
           done
 
       - name: Commit Logs
+        env:
+          HEAD_REF: ${{ github.head_ref }}
         run: |
           git config --global user.name "workflow-bot"
           git config --global user.email "workflow@bot"
@@ -102,7 +104,7 @@ jobs:
           if git diff --cached --quiet; then
             echo "Nothing to commit"
           else
-            git pull --rebase origin "${{ github.head_ref }}"  # ← avoid non-fast-forward
+            git pull --rebase origin "$HEAD_REF"  # ← avoid non-fast-forward
             git commit -m "Auto-generated feedback logs and moved files"
-            git push origin HEAD:"${{ github.head_ref }}"
+            git push origin "HEAD:${HEAD_REF}"
           fi

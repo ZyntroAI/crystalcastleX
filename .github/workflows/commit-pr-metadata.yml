@@ -52,16 +52,16 @@ jobs:
             const body = context.payload.pull_request.body;
             if (!body || body.trim() === "") {
               const template = `
-### 📌 Summary
-Auto-generated PR description.
+            ### 📌 Summary
+            Auto-generated PR description.
 
-### 🔄 Changes
-- Consolidated workflows into .github/workflows
-- Enforced commit message linting
-- Auto-set PR title
+            ### 🔄 Changes
+            - Consolidated workflows into .github/workflows
+            - Enforced commit message linting
+            - Auto-set PR title
 
-### ✅ Note
-workflow already merged from crystalcastle/workflows to .github/workflows
+            ### ✅ Note
+            workflow already merged from crystalcastle/workflows to .github/workflows
               `;
               await github.rest.pulls.update({
                 owner: context.repo.owner,

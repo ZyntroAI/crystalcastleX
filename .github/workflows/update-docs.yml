@@ -107,7 +107,7 @@ jobs:
           branch: "bot/changelog-pr-${{ github.event.pull_request.number }}"
           delete-branch: true
           labels: documentation, auto-merge
-          add-paths: ["CHANGELOG.md"]
+          add-paths: CHANGELOG.md
 
       - name: 🔔 แจ้งเตือนเมื่อล้มเหลว
         if: failure()

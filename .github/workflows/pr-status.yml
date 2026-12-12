@@ -49,11 +49,11 @@ jobs:
       - name: Generate summary ✅
         run: |
           cat > version/CrystalCastle/README_SUMMARY.md << EOF
-# PR Status Report
-อัปเดต: $(date '+%Y-%m-%d %H:%M:%S')
-- PR ที่เปิดอยู่: ${{ steps.count.outputs.fail_count }}
-- ที่เก็บ: ${{ github.repository }}
-EOF
+          # PR Status Report
+          อัปเดต: $(date '+%Y-%m-%d %H:%M:%S')
+          - PR ที่เปิดอยู่: ${{ steps.count.outputs.fail_count }}
+          - ที่เก็บ: ${{ github.repository }}
+          EOF
 
       - name: Show result
         run: |

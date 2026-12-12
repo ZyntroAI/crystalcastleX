@@ -1,41 +1,43 @@
-- name: Post or update compliance comment
-  uses: actions/github-script@v7
-  with:
-    script: |
-      const marker = "<!-- license-compliance-report -->";
-      const body = `
-${marker}
-## 📋 License Compliance Report
+name: License Compliance Comment
 
-| Path            | Status |
-|-----------------|--------|
-| Root LICENSE    | ${process.env.ROOT} |
-| Frontend LICENSE| ${process.env.FRONTEND} |
-| Docs LICENSE    | ${process.env.DOCS} |
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
 
-**Status:** ${process.env.LABEL}
-`;
+permissions:
+  contents: read
+  pull-requests: write
 
-      const comments = await github.rest.issues.listComments({
-        owner: context.repo.owner,
-        repo: context.repo.repo,
-        issue_number: context.issue.number
-      });
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post or update compliance comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const marker = "<!-- license-compliance-report -->";
+            const body = `${marker}\n## License Compliance Report\n\n**Status:** ${process.env.LABEL}`;
 
-      const existing = comments.data.find(c => c.body.includes(marker));
+            const comments = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number
+            });
 
-      if (existing) {
-        await github.rest.issues.updateComment({
-          owner: context.repo.owner,
-          repo: context.repo.repo,
-          comment_id: existing.id,
-          body
-        });
-      } else {
-        await github.rest.issues.createComment({
-          owner: context.repo.owner,
-          repo: context.repo.repo,
-          issue_number: context.issue.number,
-          body
-        });
-      }
+            const existing = comments.data.find(c => c.body.includes(marker));
+            if (existing) {
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: existing.id,
+                body
+              });
+            } else {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body
+              });
+            }

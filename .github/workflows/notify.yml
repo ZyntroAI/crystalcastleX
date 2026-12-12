@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Run Security & Performance Scan
         run: bash scripts/scan.sh
@@ -18,4 +18,9 @@ jobs:
       - name: Generate Notification
         run: bash scripts/notify.sh
 
-      uses: slackapi/slack-github-action@v1.26.0
+      - name: Send Slack notification
+        if: ${{ vars.SLACK_WEBHOOK != '' }}
+        uses: slackapi/slack-github-action@v2
+        with:
+          webhook: ${{ secrets.SLACK_WEBHOOK }}
+          webhook-type: incoming-webhook

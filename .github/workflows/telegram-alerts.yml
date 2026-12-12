@@ -1,11 +1,25 @@
-- name: Send Telegram
-  run: |
-    MESSAGE="🚨 Crystal Castle Alert
+name: Telegram Alerts
 
-📌 Workflow: ${{ github.workflow }}
-📦 Repo: ${{ github.repository }}
-🕒 Time: $(date)"
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
 
-    curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-      -d chat_id="${{ secrets.TELEGRAM_CHAT_ID }}" \
-      --data-urlencode text="$MESSAGE"
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send Telegram
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+            echo "Telegram secrets are not configured"
+            exit 0
+          fi
+          MESSAGE="Crystal Castle Alert\nWorkflow: ${{ github.workflow }}\nRepo: ${{ github.repository }}"
+          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -d chat_id="${CHAT_ID}" \
+            --data-urlencode text="$MESSAGE"

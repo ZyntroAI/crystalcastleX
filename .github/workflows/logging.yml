@@ -19,9 +19,11 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Update CHANGELOG.md
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           echo "## PR #${{ github.event.pull_request.number }}" >> CHANGELOG.md
-          echo "- Title: ${{ github.event.pull_request.title }}" >> CHANGELOG.md
+          echo "- Title: ${PR_TITLE}" >> CHANGELOG.md
           echo "- Author: ${{ github.event.pull_request.user.login }}" >> CHANGELOG.md
           echo "- Status: ${{ github.event.action }}" >> CHANGELOG.md
           echo "- Updated: $(date)" >> CHANGELOG.md

@@ -85,7 +85,7 @@ jobs:
           branch: bot/update-readme
           delete-branch: true
           labels: documentation, auto-merge
-          add-paths: ["README.md"]      # commit แค่ README.md เท่านั้น
+          add-paths: README.md
 
       - name: 🔔 แจ้งเตือนเมื่อล้มเหลว
         if: failure()

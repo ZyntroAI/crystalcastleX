@@ -1,5 +1,9 @@
 ## [1.5.36](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.35...v1.5.36) (2026-10-12)
 
+## 2026-12-12 — PR #92: Bump the npm_and_yarn group across 1 directory with 2 updates (@dependabot[bot])
+- Merge commit: `443a52cc9992d4976447900d4f09230b2c948448`
+
+
 ## [1.5.35](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.34...v1.5.35) (2026-10-12)
 
 ## [1.5.34](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.33...v1.5.34) (2026-10-12)

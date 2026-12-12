@@ -1,0 +1,55 @@
+name: Cleanup Stale Workflow Runs
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: cleanup-stale-workflow-runs
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel queued or in-progress runs older than 72 hours
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const cutoff = Date.now() - 72 * 60 * 60 * 1000;
+            const staleRuns = [];
+
+            for (const status of ["queued", "in_progress"]) {
+              const runs = await github.paginate(
+                github.rest.actions.listWorkflowRunsForRepo,
+                {
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  status,
+                  per_page: 100,
+                }
+              );
+
+              staleRuns.push(
+                ...runs.filter(
+                  run =>
+                    run.id !== context.runId &&
+                    Date.parse(run.created_at) < cutoff
+                )
+              );
+            }
+
+            for (const run of staleRuns) {
+              await github.rest.actions.cancelWorkflowRun({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id,
+              });
+              core.info(`Cancelled stale ${run.status} run ${run.id}: ${run.name}`);
+            }
+
+            core.info(`Cancelled ${staleRuns.length} stale workflow run(s).`);

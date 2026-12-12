@@ -11,6 +11,7 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    if: ${{ hashFiles('Cargo.toml') != '' }}
 
     steps:
       - name: Checkout code

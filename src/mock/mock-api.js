@@ -1,6 +1,4 @@
 // src/mocks/mock-api.js
-import { MOCK_VIDEO_URL, MOCK_IMAGE_URL } from '../config';
-
 // สุ่ม delay เพื่อจำลอง network latency
 const randomDelay = (min = 500, max = 2000) => 
   new Promise(resolve => setTimeout(resolve, Math.random() * (max - min) + min));

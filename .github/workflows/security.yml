@@ -24,8 +24,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          if grep -R "API_KEY" .; then exit 1; fi
-          if grep -R "SECRET" .; then exit 1; fi
+          if git grep -nE '(AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----)' -- ':!*.md'; then
+            echo "Potential credential material detected"
+            exit 1
+          fi
 
   ignore-file-check:
     runs-on: ubuntu-latest
@@ -40,5 +42,6 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           VERSION=$(node -p "require('./package.json').version")
-          CHANGELOG_VERSION=$(grep -m1 '^## ' changelog.md | sed 's/## //')
+          CHANGELOG_VERSION=$(grep -m1 '^## \[' CHANGELOG.md | sed -E 's/^## \[([^]]+)\].*/\1/')
+          test -n "$CHANGELOG_VERSION"
           if [ "$VERSION" != "$CHANGELOG_VERSION" ]; then exit 1; fi

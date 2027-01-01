@@ -1,0 +1,161 @@
+Check step status from a different job
+
+You can't read another job's `steps` context directly. Use `needs.<job_id>.result` for the job status, or expose the step result as a job output.
+
+## Check a Job Result
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: needs.test.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+`needs.test.result` returns `success`, `failure`, `cancelled`, or `skipped`. This is the supported way to inspect a dependency's status.[1]
+
+## Run a Report on Any Outcome
+
+```yaml
+  report:
+    needs: [lint, test, build]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "lint:  ${{ needs.lint.result }}"
+          echo "test:  ${{ needs.test.result }}"
+          echo "build: ${{ needs.build.result }}"
+```
+
+Without `if: always()`, a job whose dependency failed is skipped by default.
+
+## Expose a Specific Step Result
+
+Because `steps` is scoped to the current job, map the step outcome into a job output:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      unit_result: ${{ steps.unit.outcome }}
+      e2e_result: ${{ steps.e2e.outcome }}
+
+    steps:
+      - name: Unit tests
+        id: unit
+        run: npm test
+
+      - name: E2E tests
+        id: e2e
+        continue-on-error: true
+        run: npx playwright test
+
+  deploy:
+    needs: test
+    if: needs.test.outputs.unit_result == 'success' && needs.test.outputs.e2e_result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+Use `outcome`, not `conclusion`, when `continue-on-error` is involved. The outcome preserves the real result.
+
+## Keep the Job Successful So Outputs Survive
+
+If a job fails, its outputs may be empty. To reliably pass a step result, prevent the failure from failing the job:
+
+```yaml
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      test_result: ${{ steps.test.outcome }}
+
+    steps:
+      - name: Run tests
+        id: test
+        continue-on-error: true
+        run: npm test
+
+  notify:
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Tests ended with ${{ needs.test.outputs.test_result }}"
+```
+
+The job stays green, the output is available, and the downstream job can decide what to do.
+
+## Gate on the Job's Real Result
+
+```yaml
+  rollback:
+    needs: deploy
+    if: needs.deploy.result == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/rollback.sh
+```
+
+Use this when the whole job's failure is the signal, not an individual step.
+
+## Distinguish Skipped From Failed
+
+```yaml
+  cleanup:
+    needs: deploy
+    if: needs.deploy.result == 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Deploy was skipped, nothing to clean up"
+```
+
+`!failure()` is not the same as success: it is also true when a job is skipped. Compare against `success` when you need a positive result.
+
+## Cross-Workflow Status
+
+`needs` works only within one workflow run. To react to a different workflow, use the `workflow_run` event:
+
+```yaml
+on:
+  workflow_run:
+    workflows: ["CI"]
+    types:
+      - completed
+
+jobs:
+  report:
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/notify.sh
+```
+
+Or query the Actions API with `gh run view`.
+
+## Common Mistakes
+
+- Referencing `steps.test.outcome` from a different job.
+- Forgetting `needs:` and expecting the `needs` context to exist.
+- Expecting outputs from a failed job; they may be empty.
+- Using `!failure()` when you mean `result == 'success'`.
+- Forgetting `if: always()` on reporting jobs, causing them to skip after a failure.
+
+The reliable pattern is: use `needs.<job>.result` for job-level status, and export `steps.<id>.outcome` as a job output when you need to know about one specific step.
+
+การอ้างอิง:
+[1] Contexts - GitHub Docs https://docs.github.com/en/enterprise-server@3.0/actions/learn-github-actions/contexts
+[2] Contexts reference - GitHub Docs https://docs-internal.github.com/en/actions/reference/workflows-and-actions/contexts
+[3] Контексты - GitHub Enterprise Server 3.9 Docs https://docs.github.com/ru/enterprise-server@3.9/actions/learn-github-actions/contexts
+[4] Mastering Inputs and Outputs in GitHub Actions - dotnetacademy https://dotnetacademy.dev/lesson/inputs-outputs-artifacts-and-caches/246
+[5] if conditions in GitHub Actions jobs and steps https://runs-on.com/github-actions/conditions/
+[6] Accès à des informations contextuelles sur l’exécution d’un workflow - Documentation GitHub https://docs.github.com/fr/actions/writing-workflows/choosing-what-your-workflow-does/accessing-contextual-information-about-workflow-runs?adobe_mc=MCMID=04000887686061652664648767407832685880%7CMCORGID=A8833BC75245AF9E0A490D4D%2540AdobeOrg%7CTS=1719964800

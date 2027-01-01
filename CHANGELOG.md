@@ -1,5 +1,9 @@
 ## [0.1.6](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.5...v0.1.6) (2027-01-01)
 
+## 2027-01-01 — PR #108: Create tsconfig.node.json (@zyntromedia)
+- Merge commit: `4c3c6001ecc4a6632b8df9b3e9eda7f9df2e49f5`
+
+
 ## [0.1.5](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.4...v0.1.5) (2027-01-01)
 
 ## [0.1.4](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.3...v0.1.4) (2027-01-01)

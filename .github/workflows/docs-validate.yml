@@ -1,0 +1,97 @@
+name: Docs Workflow
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "**/*.md"
+      - "scripts/jobs/docs/**"
+      - ".github/workflows/docs-validate.yml"
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "**/*.md"
+      - "scripts/jobs/docs/**"
+      - ".github/workflows/docs-validate.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-validate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  docs-validate:
+    name: Validate Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Collect changed docs files (optional scope)
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "mode=full" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            if git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              BASE_SHA="HEAD~1"
+              HEAD_SHA="HEAD"
+            else
+              echo "mode=full" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+          fi
+
+          # หากแก้ตัว validator หรือ workflow เอง ให้ตรวจทั้งชุด
+          if git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- \
+            'scripts/jobs/docs/**' '.github/workflows/docs-validate.yml' | grep -q .; then
+            echo "mode=full" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          git diff --name-only --diff-filter=AM "$BASE_SHA" "$HEAD_SHA" -- 'docs/**' '*.md' \
+            > "${RUNNER_TEMP}/changed_docs.txt" || true
+
+          if [ ! -s "${RUNNER_TEMP}/changed_docs.txt" ]; then
+            echo "mode=none" >> "${GITHUB_OUTPUT}"
+          else
+            echo "mode=incremental" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Run Docs Validation
+        if: steps.changed.outputs.mode != 'none'
+        env:
+          DOCS_VALIDATE_MODE: ${{ steps.changed.outputs.mode }}
+          DOCS_CHANGED_FILES: ${{ runner.temp }}/changed_docs.txt
+        run: |
+          set -euo pipefail
+          if [ "${DOCS_VALIDATE_MODE}" = "incremental" ]; then
+            python scripts/jobs/docs/docs_validate.py --files-from "${DOCS_CHANGED_FILES}"
+          else
+            python scripts/jobs/docs/docs_validate.py
+          fi

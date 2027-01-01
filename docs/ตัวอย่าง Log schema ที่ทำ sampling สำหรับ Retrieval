@@ -1,0 +1,361 @@
+ตัวอย่าง Log schema ที่ทำ sampling สำหรับ Retrieval
+
+ตัวอย่างที่เหมาะกับระบบ Retrieval ปริมาณมากคือ **แยก schema ตามระดับความสำคัญ** แล้วใส่ฟิลด์ `sampling` ไว้ในทุก event เพื่อให้รู้ว่าข้อมูลนี้เป็นตัวอย่างหรือเก็บครบ และใช้ค่าน้ำหนักในการประมาณยอดจริงได้[1][2]
+
+## หลักการของ Schema
+
+- **Critical event** ไม่สุ่มและไม่มีฟิลด์ `sampled`
+- **Normal event** สุ่มแบบกำหนดอัตราได้ และบันทึก `rate` กับ `weight`
+- **Verbose event** รวมเป็น aggregate แทนการเก็บรายตัว
+- **ใช้ `sample_key` แบบ deterministic** เพื่อให้คำขอเดิมถูกตัดสินเหมือนกันทุกครั้งที่ retry
+- **บันทึก `sampling_policy_version`** เพื่อตีความย้อนหลังได้
+
+## Schema กลางที่ใช้ร่วมกัน
+
+```json
+{
+  "event_id": "evt-01J8X9K2M4",
+  "event_type": "retrieval.request",
+  "event_version": "2.0",
+  "occurred_at": "2027-01-02T09:15:01.284Z",
+  "request_id": "req-7a31f9",
+  "trace_id": "trace-3f9a2b",
+  "tenant_id": "tenant-acme",
+  "user_id": "u-102",
+  "sampling": {
+    "sampled": true,
+    "rate": 0.10,
+    "weight": 10,
+    "policy": "retrieval-normal-v3",
+    "policy_version": "3.1",
+    "sample_key": "req-7a31f9",
+    "reason": "normal_request"
+  }
+}
+```
+
+ความหมายของฟิลด์:
+
+| ฟิลด์ | ความหมาย |
+|---|---|
+| `sampled` | event นี้ถูกเก็บเพราะถูกสุ่มหรือเก็บครบ |
+| `rate` | สัดส่วนที่เก็บ เช่น 0.10 คือ 10% |
+| `weight` | ตัวคูณเพื่อประมาณยอดจริง เช่น 1/0.10 = 10 |
+| `policy` | ชื่อกฎการสุ่ม |
+| `policy_version` | เวอร์ชันของกฎ |
+| `sample_key` | คีย์ที่ใช้ตัดสินแบบ deterministic |
+| `reason` | เหตุผลที่ถูกเก็บ |
+
+## 1. Critical Event: เก็บครบ 100%
+
+ใช้กับ deny, error, permission change และ deletion
+
+```json
+{
+  "event_id": "evt-01J8X9K2M5",
+  "event_type": "retrieval.chunk",
+  "event_version": "2.0",
+  "occurred_at": "2027-01-02T09:15:01.301Z",
+  "request_id": "req-7a31f9",
+  "trace_id": "trace-3f9a2b",
+  "tenant_id": "tenant-acme",
+  "user_id": "u-102",
+  "sampling": {
+    "sampled": true,
+    "rate": 1.0,
+    "weight": 1,
+    "policy": "always-keep-critical",
+    "policy_version": "1.0",
+    "sample_key": null,
+    "reason": "authorization_denied"
+  },
+  "chunk": {
+    "chunk_id": "doc-2026-00991:v2:sec-07:c001",
+    "document_id": "doc-2026-00991",
+    "classification": "confidential",
+    "content_hash": "sha256:7c1e..."
+  },
+  "authorization": {
+    "decision": "deny",
+    "reason": "no_matching_principal",
+    "policy_id": "policy-acl-v4",
+    "policy_version": "4.2",
+    "acl_version": "12"
+  },
+  "usage": {
+    "sent_to_llm": false,
+    "used_in_answer": false
+  }
+}
+```
+
+event ประเภทนี้ต้องไม่ถูกสุ่มทิ้ง เพราะเป็นหลักฐานการพยายามเข้าถึงข้อมูลที่ไม่มีสิทธิ์[3]
+
+## 2. Normal Event: สุ่ม 10%
+
+ใช้กับ retrieval ที่สำเร็จและไม่ได้มีผลต่อคำตอบ
+
+```json
+{
+  "event_id": "evt-01J8X9K2M6",
+  "event_type": "retrieval.request",
+  "event_version": "2.0",
+  "occurred_at": "2027-01-02T09:16:22.110Z",
+  "request_id": "req-8b42c1",
+  "trace_id": "trace-5c7d1e",
+  "tenant_id": "tenant-acme",
+  "user_id": "u-207",
+  "sampling": {
+    "sampled": true,
+    "rate": 0.10,
+    "weight": 10,
+    "policy": "retrieval-normal-v3",
+    "policy_version": "3.1",
+    "sample_key": "req-8b42c1",
+    "reason": "normal_request"
+  },
+  "query": {
+    "query_hash": "sha256:2a9f...",
+    "query_length": 38,
+    "language": "th",
+    "intent": "product_question"
+  },
+  "retrieval": {
+    "mode": "hybrid",
+    "strategies": ["bm25", "vector"],
+    "embedding_model": "text-embedding-3-large",
+    "top_k": 10,
+    "reranker": "cross-encoder-v2",
+    "latency_ms": 162
+  },
+  "filter": {
+    "filter_fingerprint": "sha256:c19a...",
+    "policy_id": "policy-acl-v4",
+    "policy_version": "4.2"
+  },
+  "result": {
+    "chunks_retrieved": 8,
+    "chunks_allowed": 8,
+    "chunks_denied": 0,
+    "used_in_answer": 0,
+    "cache_hit": false
+  }
+}
+```
+
+เมื่อต้องการประมาณจำนวนคำขอจริง selama 1 ชั่วโมง ให้นำจำนวน event ที่เก็บได้คูณ `weight`:
+
+```text
+ยอดประมาณ = จำนวน event ที่เก็บได้ × weight
+```
+
+หากเก็บได้ 1,200 event และ `weight` เป็น 10 แปลว่าประมาณ 12,000 คำขอในช่วงนั้น
+
+## 3. Chunk Event ที่ผูกกับ Request ที่ถูกสุ่ม
+
+หาก request ถูกเก็บ ควรเก็บ chunk ทั้งหมดของ request นั้น เพื่อไม่ให้ข้อมูลขาดตอน:
+
+```json
+{
+  "event_id": "evt-01J8X9K2M7",
+  "event_type": "retrieval.chunk",
+  "event_version": "2.0",
+  "occurred_at": "2027-01-02T09:16:22.130Z",
+  "request_id": "req-8b42c1",
+  "trace_id": "trace-5c7d1e",
+  "tenant_id": "tenant-acme",
+  "user_id": "u-207",
+  "sampling": {
+    "sampled": true,
+    "rate": 0.10,
+    "weight": 10,
+    "policy": "retrieval-normal-v3",
+    "policy_version": "3.1",
+    "sample_key": "req-8b42c1",
+    "reason": "parent_request_sampled"
+  },
+  "chunk": {
+    "chunk_id": "doc-2026-00311:v4:sec-01:c002",
+    "parent_chunk_id": "doc-2026-00311:v4:sec-01",
+    "document_id": "doc-2026-00311",
+    "document_version": "v4",
+    "source_revision": "rev-9",
+    "content_hash": "sha256:4d8a...",
+    "section_title": "การตั้งค่าบัญชี",
+    "language": "th"
+  },
+  "retrieval": {
+    "rank": 1,
+    "score": 0.88,
+    "bm25_score": 11.2,
+    "vector_score": 0.82,
+    "rerank_score": 0.93
+  },
+  "authorization": {
+    "decision": "allow",
+    "reason": "group_match",
+    "matched_principal": "grp-support",
+    "acl_version": "21"
+  },
+  "usage": {
+    "sent_to_llm": true,
+    "used_in_answer": false
+  }
+}
+```
+
+หลักสำคัญคือ **ใช้ `sample_key` เดียวกับ request แม่** เพื่อให้ chunk ทุกอันของ request ที่ถูกเลือกถูกเก็บพร้อมกัน ไม่เกิดกรณีเก็บ request แต่ chunk หาย[2]
+
+## 4. Event ที่ไม่ถูกเก็บ
+
+ไม่ควรเขียน event ที่ถูกสุ่มทิ้งลง storage หลัก แต่ควรนับเป็น metric เพื่อให้รู้ปริมาณที่ถูกตัดออก:
+
+```json
+{
+  "event_type": "sampling.metric",
+  "window_start": "2027-01-02T09:00:00Z",
+  "window_end": "2027-01-02T10:00:00Z",
+  "tenant_id": "tenant-acme",
+  "policy": "retrieval-normal-v3",
+  "policy_version": "3.1",
+  "evaluated": 128400,
+  "kept": 12840,
+  "dropped": 115560,
+  "rate": 0.10
+}
+```
+
+metric นี้ช่วยตรวจว่าการสุ่มทำงานตามที่ตั้งใจ และใช้ปรับอัตราเมื่อปริมาณเปลี่ยน
+
+## 5. Verbose Event: Aggregate แทนรายตัว
+
+สำหรับ cache hit และ health check ให้รวมเป็นสรุป:
+
+```json
+{
+  "event_type": "retrieval.aggregate",
+  "window_start": "2027-01-02T09:00:00Z",
+  "window_end": "2027-01-02T10:00:00Z",
+  "tenant_id": "tenant-acme",
+  "sampling": {
+    "sampled": false,
+    "aggregated": true,
+    "policy": "verbose-aggregate-v2",
+    "policy_version": "2.0"
+  },
+  "counts": {
+    "requests": 18420,
+    "cache_hits": 12100,
+    "cache_misses": 6320,
+    "empty_results": 320,
+    "errors": 14,
+    "denials": 47
+  },
+  "latency": {
+    "p50_ms": 140,
+    "p95_ms": 420,
+    "p99_ms": 880
+  }
+}
+```
+
+## 6. Schema สำหรับ Sampling Policy
+
+ควรเก็บกฎการสุ่มเป็นข้อมูลแยก เพื่อให้ตรวจสอบย้อนหลังได้ว่าอัตราเปลี่ยนเมื่อไร:
+
+```json
+{
+  "policy_id": "retrieval-normal-v3",
+  "policy_version": "3.1",
+  "effective_from": "2026-12-01T00:00:00Z",
+  "effective_until": null,
+  "default_rate": 0.10,
+  "rules": [
+    {"condition": "decision == 'deny'", "rate": 1.0},
+    {"condition": "error != null", "rate": 1.0},
+    {"condition": "latency_ms > 1000", "rate": 1.0},
+    {"condition": "used_in_answer == true", "rate": 1.0},
+    {"condition": "cache_hit == true", "rate": 0.01},
+    {"condition": "event_type == 'retrieval.request'", "rate": 0.10}
+  ],
+  "hash": "sha256:8b31..."
+}
+```
+
+เมื่อเกิดปัญหา ให้ตรวจว่า event ถูกตัดสินด้วย policy เวอร์ชันใดจากฟิลด์ `sampling.policy_version`
+
+## 7. Deterministic Sampling
+
+ใช้ hash ของ `request_id` เพื่อให้ผลคงที่เมื่อ retry:
+
+```python
+import hashlib
+
+def is_sampled(request_id: str, rate: float) -> bool:
+    digest = hashlib.sha256(request_id.encode()).hexdigest()
+    bucket = int(digest[:8], 16) / 0xFFFFFFFF
+    return bucket < rate
+```
+
+ข้อดีคือ:
+
+- คำขอเดิมถูกตัดสินเหมือนเดิมทุกครั้ง
+- retry ไม่ทำให้เกิด event ซ้ำหรือหาย
+- กระจายตัวอย่างสม่ำเสมอตาม request ID
+- ตรวจสอบย้อนหลังได้ว่าทำไม event นี้ถูกเก็บ
+
+## 8. การเก็บ Weight สำหรับการวิเคราะห์
+
+เมื่อนำ event ที่สุ่มไปคำนวณสถิติ ต้องใช้ `weight`:
+
+```sql
+SELECT
+  date_trunc('hour', occurred_at) AS hour,
+  SUM(weight) AS estimated_requests,
+  COUNT(*) AS observed_requests
+FROM retrieval_events
+WHERE event_type = 'retrieval.request'
+  AND occurred_at >= NOW() - INTERVAL '24 hours'
+GROUP BY hour
+ORDER BY hour;
+```
+
+ผลลัพธ์จะมีทั้งจำนวนที่เห็นจริงและจำนวนประมาณการ ทำให้ไม่เข้าใจผิดว่าปริมาณลดลงจริงเมื่อเป็นการสุ่ม[1]
+
+## 9. ตัวอย่าง Pipeline
+
+```text
+Request เข้ามา
+    ↓
+สร้าง request_id
+    ↓
+ตรวจว่าเป็น critical หรือไม่
+    ├── ใช่ → เก็บ 100%
+    └── ไม่ → คำนวณ hash(request_id)
+              ↓
+         เทียบกับ rate
+              ├── ผ่าน → เก็บ request + chunk ทั้งหมด
+              └── ไม่ผ่าน → นับ metric แล้วทิ้ง
+    ↓
+Aggregate verbose event แยก
+    ↓
+เขียนแบบ batch ไปยัง hot storage
+```
+
+## 10. ข้อควรระวัง
+
+- **อย่าสุ่มแยก chunk จาก request แม่** เพราะจะได้ข้อมูลที่ไม่สมบูรณ์
+- **อย่าใช้ random แบบไม่คงที่** กับ request ที่มี retry เพราะจะเกิด event ซ้ำ
+- **อย่าลืม `weight`** เมื่อวิเคราะห์สถิติจากข้อมูลที่สุ่ม
+- **อย่าสุ่ม deny หรือ error** เพราะเป็นเหตุการณ์ที่ต้องสอบสวน
+- **อย่าเก็บ query เต็ม** ให้ใช้ hash และความยาว
+- **อย่าใช้ `sample_key` ที่มีข้อมูลส่วนบุคคล** เช่น อีเมล ให้ใช้ request ID หรือ hash
+- **อย่าลืมบันทึก policy version** เพื่อตีความอัตราการสุ่มย้อนหลัง
+- **อย่าให้ metric การสุ่มหายไป** เพราะจะตรวจสอบคุณภาพไม่ได้
+
+Schema นี้ทำให้ระบบลดปริมาณ log ได้มากโดยยังรักษาเหตุการณ์สำคัญครบถ้วน และสามารถประมาณยอดจริงจากตัวอย่างได้อย่างถูกต้องตามหลักการทางสถิติ[1][2]
+
+การอ้างอิง:
+[1] Strategies for Reducing Log Volume https://docs.datadoghq.com/observability_pipelines/guide/strategies_for_reducing_log_volume/
+[2] How to Reduce Kubernetes Log Ingestion Costs Without Losing Observability https://www.groundcover.com/guides/reduce-kubernetes-log-ingestion-costs
+[3] Observability and Audit Trail Requirements (2026) https://dev.to/noahcontrolplane/observability-and-audit-trail-requirements-2026-34j3

@@ -1,0 +1,53 @@
+# ==============================================
+# Area Labels
+# ==============================================
+
+"area:backend":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Backend/**"
+          - "api/**"
+          - "app/**"
+          - "src/**/*.py"
+          - "**/main.py"
+
+"area:frontend":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Frontend/**"
+          - "web/**"
+          - "pages/**"
+          - "public/**"
+          - "**/*.html"
+          - "**/*.css"
+
+"area:deployment":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "vercel.json"
+          - "web/vercel.json"
+          - "netlify.toml"
+          - "Dockerfile"
+          - "docker-compose.yml"
+          - "infra/**"
+
+"area:ci":
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/workflows/**"
+
+"area:docs":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "docs/**"
+          - "doc/**"
+          - "**/*.md"
+
+# ==============================================
+# Size Labels
+# ==============================================
+
+"size:XS":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**"

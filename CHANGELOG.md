@@ -1,5 +1,9 @@
 ## [0.1.16](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.15...v0.1.16) (2027-01-01)
 
+## 2027-01-01 — PR #113: Create scripts/vercel-ignore.sh (@zyntromedia)
+- Merge commit: `d3473030c50a33b02b2206ed9f5e8826b81b0c64`
+
+
 ## [0.1.15](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.14...v0.1.15) (2027-01-01)
 
 ## [0.1.14](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.13...v0.1.14) (2027-01-01)

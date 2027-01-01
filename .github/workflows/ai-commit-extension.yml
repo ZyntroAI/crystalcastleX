@@ -1,0 +1,180 @@
+name: AI Commit Extension
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+      - "feature/**"
+  pull_request:
+    branches:
+      - develop
+      - main
+
+concurrency:
+  group: ai-summary-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  summarize:
+    name: AI Commit & PR Summary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Security: don't run AI on fork PRs with secrets
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository)
+
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install deps
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "scripts/requirements.txt" ]; then
+            python3 -m pip install --upgrade pip
+            python3 -m pip install --no-cache-dir -r scripts/requirements.txt
+          else
+            echo "::warning::scripts/requirements.txt not found; skipping pip install."
+          fi
+
+      - name: Validate API key & script
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -f "scripts/generate_commit_context.py" ]; then
+            echo "::error::Missing scripts/generate_commit_context.py"
+            exit 1
+          fi
+          if [ -z "${OPENAI_API_KEY}" ]; then
+            echo "::error::OPENAI_API_KEY is missing or empty."
+            exit 1
+          fi
+
+      - name: Generate Diff Context
+        id: diff
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/ai-ctx" output
+
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -n "${PR_BASE_SHA}" ] && [ -n "${PR_HEAD_SHA}" ]; then
+            BASE="${PR_BASE_SHA}"
+            HEAD_REF="${PR_HEAD_SHA}"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            BASE="HEAD~1"
+            HEAD_REF="HEAD"
+          else
+            BASE="$(git hash-object -t tree /dev/null)"
+            HEAD_REF="HEAD"
+          fi
+
+          git log -1 --pretty=%B "${HEAD_REF}" > "${RUNNER_TEMP}/ai-ctx/commit.txt"
+
+          PATHSPECS=(
+            ":!pnpm-lock.yaml"
+            ":!package-lock.json"
+            ":!yarn.lock"
+            ":!**/dist/**"
+            ":!**/build/**"
+            ":!**/.next/**"
+          )
+
+          git diff "${BASE}" "${HEAD_REF}" --unified=3 --stat -- "${PATHSPECS[@]}" \
+            > "${RUNNER_TEMP}/ai-ctx/diff_stat.txt"
+
+          git diff "${BASE}" "${HEAD_REF}" --unified=3 -- "${PATHSPECS[@]}" \
+            | python3 -c '
+import sys
+data = sys.stdin.buffer.read()
+sys.stdout.buffer.write(data[:15000])
+' > "${RUNNER_TEMP}/ai-ctx/diff.txt"
+
+          python3 - <<'PY'
+import os
+import pathlib
+
+ctx_dir = pathlib.Path(os.environ["RUNNER_TEMP"]) / "ai-ctx"
+commit_msg = (ctx_dir / "commit.txt").read_text(encoding="utf-8", errors="replace").strip()
+diff_size = (ctx_dir / "diff.txt").stat().st_size
+
+gh_out = os.environ.get("GITHUB_OUTPUT")
+if gh_out:
+    with open(gh_out, "a", encoding="utf-8") as f:
+        f.write(f"diff_size={diff_size}\n")
+        f.write("commit_msg<<__COMMIT_MSG_EOF__\n")
+        f.write(commit_msg + "\n")
+        f.write("__COMMIT_MSG_EOF__\n")
+PY
+
+      - name: AI Summary
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          MODEL: gpt-4o-mini
+          DIFF_SIZE: ${{ steps.diff.outputs.diff_size }}
+          CTX_DIR: ${{ runner.temp }}/ai-ctx
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${DIFF_SIZE:-0}" -eq 0 ]; then
+            cat > output/ai-summary.md <<'EOF'
+### AI Commit Summary
+No code diff detected after excluding lockfiles and build artifacts.
+EOF
+            exit 0
+          fi
+
+          python3 scripts/generate_commit_context.py \
+            --commit-file "${CTX_DIR}/commit.txt" \
+            --diff-file "${CTX_DIR}/diff.txt" \
+            --stat-file "${CTX_DIR}/diff_stat.txt" \
+            --output output/ai-summary.md
+
+      - name: Attach summary to Step Summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "output/ai-summary.md" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            cat output/ai-summary.md >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-commit-summary-${{ github.run_id }}
+          path: output/ai-summary.md
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Comment on PR (if PR)
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@v2
+        with:
+          header: ai-commit-summary
+          path: output/ai-summary.md

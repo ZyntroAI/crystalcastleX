@@ -1,0 +1,170 @@
+Pass data from a successful dependency to a failure handler
+
+Declare the successful job in `needs`, then read its outputs in the failure handler. Outputs from a job that succeeded remain available even when a later dependency fails.
+
+## Build Succeeds, Deploy Fails
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate metadata
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="app-${GITHUB_SHA::7}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - run: ./deploy.sh "${{ needs.build.outputs.image_tag }}"
+
+  rollback:
+    needs: [build, deploy]
+    if: ${{ failure() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Roll back
+        run: ./rollback.sh "${{ needs.build.outputs.version }}"
+```
+
+`rollback` runs only when the build succeeded but something later failed. It can still read `needs.build.outputs.version` and `image_tag`.
+
+## Why the Condition Matters
+
+```yaml
+    if: ${{ failure() && needs.build.result == 'success' }}
+```
+
+- `failure()` makes the job eligible to run after a dependency fails.
+- `needs.build.result == 'success'` prevents rollback when the build itself failed and produced no usable artifact.
+- Without a status function, GitHub adds an implicit `success()` check, so the handler would never run after a failure.
+
+## Pass the Deployed Release ID
+
+If the deploy job writes an output before failing, the handler can read it—but treat it as best-effort, since a failed job may not publish outputs:
+
+```yaml
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      release_id: ${{ steps.release.outputs.release_id }}
+
+    steps:
+      - name: Create release
+        id: release
+        run: |
+          ID=$(./scripts/create-release.sh)
+          echo "release_id=$ID" >> "$GITHUB_OUTPUT"
+          ./scripts/deploy.sh "$ID"
+```
+
+The `release_id` is available only if the step wrote it before failing. For guaranteed data, upload it as an artifact.
+
+## Use Artifacts for Reliable Handoff
+
+```yaml
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run build
+      - run: echo "1.2.3" > dist/version.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: ./deploy.sh dist
+
+  rollback:
+    needs: [build, deploy]
+    if: ${{ failure() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: ./rollback.sh "$(cat dist/version.txt)"
+```
+
+Artifacts survive job failure and are the safer choice for build outputs, manifests, and generated config.
+
+## Capture Partial Failure Data
+
+```yaml
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy
+        id: deploy
+        continue-on-error: true
+        run: ./deploy.sh
+
+      - name: Save deploy state
+        if: always()
+        run: |
+          echo "status=${{ steps.deploy.outcome }}" > deploy-state.txt
+          ./scripts/dump-state.sh >> deploy-state.txt
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: deploy-state
+          path: deploy-state.txt
+```
+
+The rollback job downloads the artifact and can inspect partial state even though deployment failed.
+
+## Failure Handler for Multiple Stages
+
+```yaml
+  failure-handler:
+    needs: [build, test, deploy]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report results
+        run: |
+          echo "build:  ${{ needs.build.result }}"
+          echo "test:   ${{ needs.test.result }}"
+          echo "deploy: ${{ needs.deploy.result }}"
+
+      - name: Roll back if deploy failed after a good build
+        if: ${{ needs.build.result == 'success' && needs.deploy.result == 'failure' }}
+        run: ./rollback.sh "${{ needs.build.outputs.version }}"
+```
+
+The outer job uses `failure()` to run at all. Individual steps then check which stage failed.
+
+## Common Mistakes
+
+- Omitting `needs: build` in the handler, which makes `needs.build` unavailable.
+- Reading outputs from a failed job and assuming they exist; they may be empty.
+- Forgetting `failure()` in the job condition, so the handler never runs after a failure.
+- Forgetting `needs.build.result == 'success'`, causing rollback attempts with no valid build.
+- Trying to pass secrets through outputs; secret-containing outputs are skipped.
+
+For a production rollback, read the immutable version or image tag from the successful build job, and use an artifact if the value must survive a failed deploy.
+

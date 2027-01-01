@@ -309,3 +309,32 @@ jobs:
                   f.write("\n".join(summary_lines) + "\n")
           PY
 
+      - name: Enforce gate on Ready-for-Review PR failures
+        id: gate
+        env:
+          READY_FAIL_COUNT: ${{ steps.metrics.outputs.ready_fail_count }}
+          DRAFT_FAIL_COUNT: ${{ steps.metrics.outputs.draft_fail_count }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ready_fail="${READY_FAIL_COUNT:-0}"
+          draft_fail="${DRAFT_FAIL_COUNT:-0}"
+
+          if ! [[ "${ready_fail}" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid ready_fail_count value: '${ready_fail}'"
+            exit 1
+          fi
+
+          if [ "${draft_fail}" -gt 0 ] 2>/dev/null; then
+            echo "::warning::Draft PRs with CI failures: ${draft_fail} (non-blocking; included in report artifact)."
+          fi
+
+          if [ "${ready_fail}" -gt 0 ]; then
+            echo "::error::Ready-for-Review PRs with CI failures: ${ready_fail}"
+            exit 1
+          fi
+
+          echo "Gate passed: 0 failing Ready-for-Review PRs (draft failures: ${draft_fail})."
+
+

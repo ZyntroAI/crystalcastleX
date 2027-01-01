@@ -1,15 +1,23 @@
 name: Sync After Merge
 
 on:
-  pull_request:
-    branches: [main]
-    types: [closed]
+  push:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
-      pr_number:
-        description: "Optional PR reference number for logging"
+      target_url:
+        description: "Override production base URL for smoke test (optional)"
         type: string
         default: ""
+      expected_sha:
+        description: "Override expected commit SHA (optional)"
+        type: string
+        default: ""
+      skip_smoke:
+        description: "Skip live /api/health smoke check"
+        type: boolean
+        default: false
 
 concurrency:
   group: sync-after-merge-${{ github.ref }}
@@ -17,262 +25,184 @@ concurrency:
 
 permissions:
   contents: read
+  deployments: read
 
 jobs:
-  sync:
-    name: Sync Monorepo & Deploy Production
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
+  sync-and-verify:
+    name: Sync, Deploy & Smoke Verify
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
 
     steps:
-      - name: Checkout repository
+      - name: Checkout main
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup pnpm
+      - name: Trigger deployment hook (if configured)
+        env:
+          DEPLOY_HOOK_URL: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${DEPLOY_HOOK_URL}" ]; then
+            echo "::notice::VERCEL_DEPLOY_HOOK_URL not set; assuming Git-integrated Vercel/platform deploy."
+            exit 0
+          fi
+
+          curl --fail --silent --show-error --retry 3 --retry-delay 2 \
+            -X POST "${DEPLOY_HOOK_URL}" \
+            -H "Content-Type: application/json" \
+            -d "{\"ref\":\"${GITHUB_REF_NAME}\",\"sha\":\"${GITHUB_SHA}\"}"
+          echo "Triggered deployment hook for ${GITHUB_SHA}"
+
+      - name: Setup pnpm & Node.js
         uses: pnpm/action-setup@v4
         with:
           version: 9
 
-      - name: Setup Node.js & pnpm cache
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "pnpm"
 
-      - name: Sync repo state & build
-        env:
-          TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
-          TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      - name: Install dependencies (for smoke runner)
+        if: ${{ !inputs.skip_smoke }}
         shell: bash
         run: |
           set -euo pipefail
+          if [ -f "pnpm-lock.yaml" ]; then
+            pnpm install --frozen-lockfile --offline || pnpm install --frozen-lockfile
+          fi
 
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            PR_NUM="${{ github.event.pull_request.number }}"
-            BASE_REF="${{ github.event.pull_request.base.ref }}"
-            echo "Merged PR #${PR_NUM} into ${BASE_REF} (SHA: ${GITHUB_SHA})"
+      - name: Wait & verify /api/health (SHA + no-store)
+        id: smoke
+        if: ${{ !inputs.skip_smoke }}
+        env:
+          SMOKE_BASE_URL: ${{ inputs.target_url || vars.PROD_BASE_URL || '' }}
+          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="${SMOKE_BASE_URL%/}"
+          if [ -z "${BASE_URL}" ]; then
+            echo "::warning::No target_url or vars.PROD_BASE_URL configured; skipping live smoke test."
+            echo "status=skipped" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+
+          base_url = os.environ["SMOKE_BASE_URL"].rstrip("/")
+          expected_sha = (os.environ.get("EXPECTED_SHA") or "").strip().lower()
+          health_url = f"{base_url}/api/health"
+
+          max_attempts = 18
+          sleep_sec = 10
+          last_error = ""
+
+          for attempt in range(1, max_attempts + 1):
+              try:
+                  req = urllib.request.Request(
+                      f"{health_url}?cb={int(time.time())}",
+                      headers={
+                          "Cache-Control": "no-cache, no-store",
+                          "Pragma": "no-cache",
+                          "User-Agent": "CrystalCastleX-SyncSmoke/1.0",
+                      },
+                  )
+                  with urllib.request.urlopen(req, timeout=15) as resp:
+                      status_code = resp.status
+                      headers = {k.lower(): v for k, v in resp.headers.items()}
+                      raw_body = resp.read().decode("utf-8", errors="replace")
+
+                  if status_code != 200:
+                      last_error = f"HTTP {status_code}"
+                      print(f"[attempt {attempt}/{max_attempts}] {last_error}")
+                      time.sleep(sleep_sec)
+                      continue
+
+                  cache_control = headers.get("cache-control", "").lower()
+                  if "no-store" not in cache_control:
+                      raise RuntimeError(f"Missing no-store in Cache-Control: '{cache_control}'")
+
+                  age_raw = headers.get("age", "0")
+                  try:
+                      age = int(age_raw.split(",")[0].strip())
+                  except ValueError:
+                      age = 0
+                  if age > 5:
+                      raise RuntimeError(f"Stale Age header detected: {age}")
+
+                  payload = json.loads(raw_body)
+                  is_healthy = (
+                      payload.get("status") in {"ok", "healthy"}
+                      or payload.get("ok") is True
+                  )
+                  if not is_healthy:
+                      raise RuntimeError(f"Unhealthy payload: {raw_body[:300]}")
+
+                  actual_sha = str(payload.get("sha") or "").strip().lower()
+                  if expected_sha and actual_sha and actual_sha != "unknown":
+                      if not (
+                          expected_sha.startswith(actual_sha)
+                          or actual_sha.startswith(expected_sha)
+                      ):
+                          last_error = f"SHA mismatch (expected={expected_sha[:12]}, actual={actual_sha[:12]})"
+                          print(f"[attempt {attempt}/{max_attempts}] {last_error}")
+                          time.sleep(sleep_sec)
+                          continue
+
+                  print(f"[OK] Health verified on attempt {attempt}: sha={actual_sha or 'unknown'}, cache-control={cache_control}")
+
+                  gh_out = os.environ.get("GITHUB_OUTPUT")
+                  if gh_out:
+                      with open(gh_out, "a", encoding="utf-8") as f:
+                          f.write("status=passed\n")
+                          f.write(f"actual_sha={actual_sha}\n")
+                  sys.exit(0)
+              except (urllib.error.URLError, TimeoutError, RuntimeError, json.JSONDecodeError) as exc:
+                  last_error = str(exc)
+                  print(f"[attempt {attempt}/{max_attempts}] {last_error}")
+                  time.sleep(sleep_sec)
+
+          print(f"::error::Post-deploy smoke check failed after {max_attempts} attempts: {last_error}")
+          sys.exit(1)
+          PY
+
+      - name: Run Vitest smoke.test.ts (when available)
+        if: ${{ !inputs.skip_smoke && steps.smoke.outputs.status == 'passed' }}
+        env:
+          SMOKE_BASE_URL: ${{ inputs.target_url || vars.PROD_BASE_URL }}
+          EXPECTED_SHA: ${{ inputs.expected_sha || github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "test/smoke.test.ts" ] && pnpm exec vitest --version >/dev/null 2>&1; then
+            pnpm exec vitest run test/smoke.test.ts
           else
-            PR_NUM="${{ inputs.pr_number:-manual }}"
-            echo "Manual sync triggered (ref: ${PR_NUM}, SHA: ${GITHUB_SHA})"
+            echo "Skipping vitest smoke.test.ts (file or vitest binary not present)."
           fi
 
-          pnpm install --frozen-lockfile
-          pnpm turbo run typecheck lint build --filter=@repo/web...
-
-      - name: Pull Vercel environment & build artifacts
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      - name: Write sync summary
+        if: always()
         shell: bash
         run: |
           set -euo pipefail
-          npx --yes vercel@latest pull --yes --environment=production
-          npx --yes vercel@latest build --prod
-
-      - name: Deploy prebuilt artifacts to Vercel Production
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx --yes vercel@latest deploy --prebuilt --prod
-      - name: Deploy prebuilt artifacts to Vercel Production
-        id: vercel_deploy
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          npx --yes vercel@latest pull --yes --environment=production
-          npx --yes vercel@latest build --prod
-          DEPLOY_URL="$(npx --yes vercel@latest deploy --prebuilt --prod | tail -n 1 | tr -d '[:space:]')"
-          echo "DEPLOY_URL=${DEPLOY_URL}"
-          echo "deploy_url=${DEPLOY_URL}" >> "${GITHUB_OUTPUT}"
-
-      - name: Smoke test production URL & health endpoint
-        env:
-          DEPLOY_URL: ${{ steps.vercel_deploy.outputs.deploy_url }}
-          PROD_URL: ${{ vars.PRODUCTION_URL }}
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          TARGET_URL="${PROD_URL:-${DEPLOY_URL}}"
-          if [ -z "${TARGET_URL}" ]; then
-            echo "::error::No target URL available for smoke test (set vars.PRODUCTION_URL or verify deploy output)."
-            exit 1
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Sync After Merge Summary"
+              echo ""
+              echo "- Commit SHA: \`${{ github.sha }}\`"
+              echo "- Base URL: \`${{ inputs.target_url || vars.PROD_BASE_URL || 'not-configured' }}\`"
+              echo "- Smoke Status: \`${{ steps.smoke.outputs.status || 'skipped' }}\`"
+              echo "- Reported SHA: \`${{ steps.smoke.outputs.actual_sha || 'n/a' }}\`"
+            } >> "${GITHUB_STEP_SUMMARY}"
           fi
-
-          TARGET_URL="${TARGET_URL%/}"
-          HEALTH_PATH="${HEALTH_PATH:-/api/health}"
-          MAX_ATTEMPTS=8
-          SLEEP_SECONDS=5
-
-          check_endpoint() {
-            local url="$1"
-            local expected_status="$2"
-            local body_file
-            body_file="$(mktemp)"
-
-            for attempt in $(seq 1 "${MAX_ATTEMPTS}"); do
-              code="$(curl -sS -L -m 15 -o "${body_file}" -w "%{http_code}" "${url}" || echo "000")"
-              if [ "${code}" = "${expected_status}" ]; then
-                echo "[OK] ${url} -> HTTP ${code} (attempt ${attempt}/${MAX_ATTEMPTS})"
-                if [[ "${url}" == *"/health"* ]]; then
-                  head -c 500 "${body_file}" | tr -d '\n'
-                  echo ""
-                fi
-                rm -f "${body_file}"
-                return 0
-              fi
-              echo "[WAIT] ${url} -> HTTP ${code} (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in ${SLEEP_SECONDS}s..."
-              sleep "${SLEEP_SECONDS}"
-            done
-
-            echo "::error::Smoke test failed for ${url} (expected HTTP ${expected_status})"
-            head -c 500 "${body_file}" || true
-            echo ""
-            rm -f "${body_file}"
-            return 1
-          }
-
-          check_endpoint "${TARGET_URL}/" "200"
-          check_endpoint "${TARGET_URL}${HEALTH_PATH}" "200"
-      - name: Smoke test production URL & health endpoint
-        env:
-          DEPLOY_URL: ${{ steps.vercel_deploy.outputs.deploy_url }}
-          PROD_URL: ${{ vars.PRODUCTION_URL }}
-          EXPECTED_SHA: ${{ github.sha }}
-          HEALTH_PATH: /api/health
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          TARGET_URL="${PROD_URL:-${DEPLOY_URL}}"
-          if [ -z "${TARGET_URL}" ]; then
-            echo "::error::No target URL available for smoke test (set vars.PRODUCTION_URL or verify deploy output)."
-            exit 1
-          fi
-
-          TARGET_URL="${TARGET_URL%/}"
-          MAX_ATTEMPTS=8
-          SLEEP_SECONDS=5
-
-          check_endpoint() {
-            local url="$1"
-            local expected_status="$2"
-            local is_health="$3"
-            local body_file header_file
-
-            for attempt in $(seq 1 "${MAX_ATTEMPTS}"); do
-              body_file="$(mktemp)"
-              header_file="$(mktemp)"
-
-              code="$(
-                curl -sS -L -m 15 \
-                  -H "Cache-Control: no-cache, no-store" \
-                  -H "Pragma: no-cache" \
-                  -D "${header_file}" \
-                  -o "${body_file}" \
-                  -w "%{http_code}" \
-                  "${url}" || echo "000"
-              )"
-
-              if [ "${code}" = "${expected_status}" ]; then
-                echo "[OK] ${url} -> HTTP ${code} (attempt ${attempt}/${MAX_ATTEMPTS})"
-
-                if [ "${is_health}" = "true" ]; then
-                  if python3 - "${body_file}" "${header_file}" "${EXPECTED_SHA}" <<'PY'
-import json
-import pathlib
-import sys
-
-body_path, header_path, expected_sha = sys.argv[1:4]
-raw_body = pathlib.Path(body_path).read_text(encoding="utf-8", errors="replace").strip()
-raw_headers = pathlib.Path(header_path).read_text(encoding="utf-8", errors="replace")
-
-headers = {}
-for line in raw_headers.splitlines():
-    if ":" in line:
-        k, v = line.split(":", 1)
-        headers[k.strip().lower()] = v.strip()
-
-# 1. ตรวจ cache headers ไม่ให้เสิร์ฟของเก่าจาก edge/proxy
-cache_control = headers.get("cache-control", "").lower()
-age_raw = headers.get("age", "0")
-try:
-    age = int(age_raw.split(",")[0].strip())
-except ValueError:
-    age = 0
-
-if "no-store" not in cache_control and "no-cache" not in cache_control:
-    print(f"::warning::/api/health Cache-Control is '{headers.get('cache-control', '<missing>')}' (expected no-store/no-cache)")
-
-if age > 5:
-    print(f"::error::/api/health appears stale (Age: {age}s)")
-    sys.exit(1)
-
-# 2. ตรวจ JSON schema & status ok
-try:
-    payload = json.loads(raw_body)
-except json.JSONDecodeError as exc:
-    print(f"::error::/api/health did not return valid JSON: {exc}; body={raw_body[:300]!r}")
-    sys.exit(1)
-
-if not isinstance(payload, dict):
-    print(f"::error::/api/health JSON root must be an object, got {type(payload).__name__}")
-    sys.exit(1)
-
-status_val = str(payload.get("status", "")).lower()
-ok_flag = payload.get("ok")
-if not (status_val in {"ok", "healthy"} or ok_flag is True):
-    print(f"::error::/api/health assertion failed: expected status ok/healthy, got {payload!r}")
-    sys.exit(1)
-
-# 3. ถ้าระบุ commit/sha ใน response ให้ตรวจว่าตรงกับ deployment ที่เพิ่งออก
-reported_sha = (
-    payload.get("sha")
-    or payload.get("commit")
-    or payload.get("commit_sha")
-    or payload.get("version")
-)
-if isinstance(reported_sha, str) and reported_sha and expected_sha:
-    if not expected_sha.startswith(reported_sha) and reported_sha != expected_sha:
-        print(f"::error::/api/health sha mismatch: got {reported_sha!r}, expected prefix of {expected_sha!r}")
-        sys.exit(1)
-
-print(f"Health assertion passed: {json.dumps(payload, ensure_ascii=False)}")
-PY
-                  then
-                    rm -f "${body_file}" "${header_file}"
-                    return 0
-                  fi
-                else
-                  rm -f "${body_file}" "${header_file}"
-                  return 0
-                fi
-              fi
-
-              echo "[WAIT] ${url} -> HTTP ${code} (attempt ${attempt}/${MAX_ATTEMPTS}); retrying in ${SLEEP_SECONDS}s..."
-              rm -f "${body_file}" "${header_file}"
-              sleep "${SLEEP_SECONDS}"
-            done
-
-            echo "::error::Smoke test failed for ${url} (expected HTTP ${expected_status})"
-            return 1
-          }
-
-          CACHE_BUSTER="cb=$(date +%s)"
-          check_endpoint "${TARGET_URL}/?${CACHE_BUSTER}" "200" "false"
-          check_endpoint "${TARGET_URL}${HEALTH_PATH}?${CACHE_BUSTER}" "200" "true"

@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CrystalCastle Azure API — Preview</title>
+<meta name="color-scheme" content="dark">
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600&family=JetBrains+Mono:wght@400&display=swap" rel="stylesheet">
+<style>
+  * { -webkit-font-smoothing: antialiased; }
+  body {
+    font-family: 'Noto Sans Thai', ui-sans-serif, system-ui, sans-serif;
+    background: #050810;
+    overscroll-behavior: none;
+  }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+  .glass {
+    background: rgba(17, 25, 40, .72);
+    backdrop-filter: blur(20px) saturate(160%);
+    border: 1px solid rgba(255, 255, 255, .08);
+    box-shadow: 0 8px 32px rgba(0, 0, 0, .38), inset 0 1px 0 rgba(255, 255, 255, .05);
+  }
+  .glass-strong {
+    background: rgba(10, 15, 25, .88);
+    backdrop-filter: blur(24px) saturate(180%);
+  }
+  .fade-in { animation: fadeIn .35s ease-out both; }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .stream-cursor::after {
+    content: '▋';
+    color: #a78bfa;
+    animation: blink .75s step-end infinite;
+    margin-left: 2px;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .toggle-track {
+    width: 36px; height: 20px; border-radius: 9999px; position: relative; cursor: pointer;
+    background: rgba(255, 255, 255, .12); border: 1px solid rgba(255, 255, 255, .14);
+    transition: background .2s, border-color .2s;
+  }
+  .toggle-track.on { background: rgba(124, 58, 237, .55); border-color: rgba(167, 139, 250, .6); }
+  .toggle-thumb {
+    width: 14px; height: 14px; border-radius: 9999px; background: #fff;
+    position: absolute; top: 2px; left: 2px; transition: transform .2s;
+  }
+  .toggle-track.on .toggle-thumb { transform: translateX(16px); }
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 3px; }
+  @media (prefers-reduced-motion: reduce) {
+    .fade-in, .stream-cursor::after, .animate-pulse, .animate-ping { animation: none !important; }
+  }
+</style>
+</head>
+<body class="min-h-screen text-zinc-100 selection:bg-violet-500/30 selection:text-violet-200">
+<div class="fixed inset-0 -z-10 pointer-events-none">
+  <div class="absolute inset-0 bg-[radial-gradient(ellipse_at_top,#0f172a_0%,#050810_55%,#000_100%)]"></div>
+  <div class="absolute -top-32 -left-24 w-[520px] h-[520px] bg-violet-600/20 rounded-full blur-[120px]"></div>
+  <div class="absolute -bottom-32 -right-24 w-[520px] h-[520px] bg-cyan-500/15 rounded-full blur-[120px]"></div>
+</div>
+
+<div class="relative z-10 min-h-screen flex flex-col">
+  <header class="sticky top-0 z-20 border-b border-white/[0.06] glass-strong">
+    <div class="max-w-[920px] mx-auto px-4 sm:px-6 h-[68px] flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-2xl bg-gradient-to-br from-violet-600 to-cyan-400 flex items-center justify-center shadow-lg shadow-violet-600/20 ring-1 ring-white/10">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" class="text-white">
+            <path d="M12 2L20 8.5V15.5L12 22L4 15.5V8.5L12 2Z" stroke="currentColor" stroke-width="1.5" fill="currentColor" fill-opacity="0.2"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-[17px] font-semibold tracking-tight leading-none">CrystalCastle</h1>
+          <p class="text-[11px] text-zinc-500 font-medium mt-0.5">Azure API Preview</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <span class="hidden sm:inline text-[11px] px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-400 mono">/api/chat</span>
+        <span class="text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-300">Preview</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 w-full max-w-[920px] mx-auto px-4 sm:px-6 py-8 sm:py-12 space-y-6">
+    <!-- Status Card -->
+    <section class="glass rounded-[28px] p-5 sm:p-6 fade-in">
+      <div class="flex items-center justify-between mb-4">
+        <div class="flex items-center gap-2.5">
+          <span class="relative flex h-2.5 w-2.5">
+            <span id="status-pulse" class="hidden absolute inset-0 rounded-full bg-emerald-400/50 animate-ping"></span>
+            <span id="status-dot" class="relative rounded-full h-2.5 w-2.5 bg-zinc-600"></span>
+          </span>
+          <h2 class="text-[15px] font-medium text-zinc-200">สถานะระบบ</h2>
+        </div>
+        <button id="refresh-status" type="button" class="flex items-center gap-1.5 text-[12px] text-zinc-400 hover:text-zinc-200 transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/>
+          </svg>
+          รีเฟรช
+        </button>
+      </div>
+      <div class="grid grid-cols-3 gap-3 sm:gap-6">
+        <div>
+          <p class="text-[11px] text-zinc-500 mb-1 uppercase tracking-wide">สถานะ</p>
+          <p id="status-text" class="text-[14px] font-medium text-zinc-300">กำลังตรวจสอบ...</p>
+        </div>
+        <div>
+          <p class="text-[11px] text-zinc-500 mb-1 uppercase tracking-wide">Latency</p>
+          <p id="status-latency" class="text-[14px] font-medium mono text-zinc-300">—</p>
+        </div>
+        <div>
+          <p class="text-[11px] text-zinc-500 mb-1 uppercase tracking-wide">เวอร์ชัน</p>
+          <p id="status-version" class="text-[14px] font-medium mono text-zinc-300">—</p>
+        </div>
+      </div>
+      <div class="mt-4 pt-4 border-t border-white/[0.06] flex items-center justify-between gap-3">
+        <p id="api-endpoint-label" class="text-[11px] text-zinc-500 mono truncate">https://crystalcastle-api.azurewebsites.net</p>
+        <p id="status-updated" class="text-[11px] text-zinc-500 whitespace-nowrap">—</p>
+      </div>
+    </section>
+
+    <!-- Chat Card -->
+    <section class="glass rounded-[28px] p-5 sm:p-7 fade-in">
+      <div class="flex items-start justify-between mb-5">
+        <div>
+          <h2 class="text-[18px] sm:text-[20px] font-semibold tracking-tight">ทดสอบ API</h2>
+          <p class="text-[13px] text-zinc-500 mt-1">ส่งข้อความไปยัง <span class="text-zinc-400 mono">/api/chat</span></p>
+        </div>
+        <div class="flex items-center gap-2.5 mt-0.5">
+          <span class="text-[12px] text-zinc-400 select-none">Streaming</span>
+          <div id="stream-toggle" class="toggle-track on" role="switch" aria-checked="true" tabindex="0">
+            <div class="toggle-thumb"></div>
+          </div>
+          <span id="stream-label" class="text-[11px] mono text-violet-300 font-medium w-6">ON</span>
+        </div>
+      </div>
+
+      <form id="chat-form">
+        <div class="relative group">
+          <textarea id="message-input" rows="3" placeholder="พิมพ์ข้อความของคุณที่นี่..." autofocus
+            class="w-full min-h-[120px] max-h-[320px] resize-y rounded-2xl bg-black/40 border border-white/10 px-4 py-3.5 text-[15px] leading-relaxed placeholder-zinc-600 focus:outline-none focus:ring-2 focus:ring-violet-500/50 transition"></textarea>
+          <div class="absolute bottom-3 right-3 hidden sm:flex items-center gap-1 opacity-0 group-focus-within:opacity-100 transition-opacity pointer-events-none">
+            <kbd class="px-1.5 py-0.5 text-[10px] bg-white/10 border border-white/10 rounded text-zinc-400">Ctrl/⌘</kbd>
+            <kbd class="px-1.5 py-0.5 text-[10px] bg-white/10 border border-white/10 rounded text-zinc-400">↵</kbd>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap gap-2 mt-3" id="examples">
+          <button type="button" data-example="สวัสดีครับ CrystalCastle" class="example-chip text-[12px] px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-400 hover:text-zinc-200 transition">สวัสดีครับ</button>
+          <button type="button" data-example="แนะนำความสามารถของ API นี้หน่อย" class="example-chip text-[12px] px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-400 hover:text-zinc-200 transition">แนะนำ API</button>
+          <button type="button" data-example="ทดสอบการเชื่อมต่อ" class="example-chip text-[12px] px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-zinc-400 hover:text-zinc-200 transition">ทดสอบระบบ</button>
+        </div>
+
+        <div class="flex items-center justify-between mt-5">
+          <p class="text-[12px] text-zinc-500 hidden sm:block">Enter ขึ้นบรรทัดใหม่ · Ctrl/Cmd+Enter เพื่อส่ง</p>
+          <div class="flex items-center gap-2 ml-auto">
+            <button type="button" id="stop-btn" class="hidden h-[38px] px-4 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 text-[13px] text-red-300 transition items-center gap-1.5">หยุด</button>
+            <button type="button" id="clear-btn" class="h-[38px] px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[13px] text-zinc-400 hover:text-zinc-200 transition">ล้าง</button>
+            <button type="submit" id="send-btn" class="h-[38px] px-5 rounded-xl bg-white text-black font-medium text-[14px] hover:bg-zinc-200 transition disabled:opacity-40 disabled:cursor-not-allowed">ส่ง</button>
+          </div>
+        </div>
+      </form>
+
+      <div id="response-container" class="hidden mt-6">
+        <div class="flex items-center gap-2 mb-3">
+          <h3 class="text-[13px] font-medium text-zinc-400 uppercase tracking-wide">การตอบกลับ</h3>
+          <span id="stream-badge" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-violet-500/15 border border-violet-500/25 text-violet-300 mono">streaming</span>
+          <div id="response-status" class="ml-auto"></div>
+        </div>
+
+        <div id="token-bar-wrap" class="hidden mb-2">
+          <div class="h-[3px] w-full rounded-full bg-white/5 overflow-hidden">
+            <div id="token-bar" class="h-full rounded-full bg-gradient-to-r from-violet-500 to-cyan-400 transition-[width] duration-200" style="width:0%"></div>
+          </div>
+          <div class="flex justify-between mt-1 text-[10px] text-zinc-500 mono">
+            <span id="token-count">0 tokens</span>
+            <span id="stream-speed"></span>
+          </div>
+        </div>
+
+        <div class="rounded-2xl overflow-hidden border border-white/10 bg-black/50">
+          <div class="p-4 sm:p-5">
+            <div id="response-content" class="text-[14px] leading-[1.7] text-zinc-200 whitespace-pre-wrap break-words min-h-[24px]"></div>
+          </div>
+          <div class="flex items-center justify-between px-4 py-2.5 bg-white/[0.02] border-t border-white/5">
+            <div class="flex items-center gap-3 text-[11px] mono text-zinc-500">
+              <span id="response-time"></span>
+              <span id="response-size"></span>
+            </div>
+            <button id="copy-btn" type="button" class="h-6 px-2.5 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] text-zinc-400 hover:text-zinc-200 transition">คัดลอก</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid sm:grid-cols-3 gap-3">
+      <div class="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
+        <p class="text-[11px] text-zinc-500 uppercase tracking-wide mb-1">Endpoint</p>
+        <p class="text-[13px] font-medium text-zinc-300 mono">/api/chat</p>
+        <p class="text-[11px] text-zinc-500 mt-0.5">POST · JSON · SSE</p>
+      </div>
+      <div class="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
+        <p class="text-[11px] text-zinc-500 uppercase tracking-wide mb-1">Streaming</p>
+        <p class="text-[13px] font-medium text-zinc-300">Server-Sent Events</p>
+        <p class="text-[11px] text-zinc-500 mt-0.5">text/event-stream</p>
+      </div>
+      <div class="rounded-2xl border border-white/5 bg-white/[0.02] p-4">
+        <p class="text-[11px] text-zinc-500 uppercase tracking-wide mb-1">Auth</p>
+        <p class="text-[13px] font-medium text-zinc-300">Azure AD / API Key</p>
+        <p class="text-[11px] text-zinc-500 mt-0.5">Bearer token</p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const DEFAULT_API = 'https://crystalcastle-api.azurewebsites.net';
+const queryApi = new URLSearchParams(location.search).get('api');
+const API_BASE = (queryApi && /^https?:\/\//i.test(queryApi) ? queryApi : DEFAULT_API).replace(/\/+$/, '');
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  apiLabel: $('api-endpoint-label'),
+  streamToggle: $('stream-toggle'),
+  streamLabel: $('stream-label'),
+  form: $('chat-form'),
+  input: $('message-input'),
+  sendBtn: $('send-btn'),
+  stopBtn: $('stop-btn'),
+  clearBtn: $('clear-btn'),
+  responseContainer: $('response-container'),
+  responseContent: $('response-content'),
+  responseTime: $('response-time'),
+  responseSize: $('response-size'),
+  responseStatus: $('response-status'),
+  copyBtn: $('copy-btn'),
+  streamBadge: $('stream-badge'),
+  tokenBarWrap: $('token-bar-wrap'),
+  tokenBar: $('token-bar'),
+  tokenCount: $('token-count'),
+  streamSpeed: $('stream-speed'),
+  statusDot: $('status-dot'),
+  statusPulse: $('status-pulse'),
+  statusText: $('status-text'),
+  statusLatency: $('status-latency'),
+  statusVersion: $('status-version'),
+  statusUpdated: $('status-updated'),
+  refreshStatus: $('refresh-status'),
+  examples: $('examples'),
+};
+
+el.apiLabel.textContent = API_BASE;
+
+let streamingEnabled = true;
+let controller = null;
+let busy = false;
+
+const setLoading = (v) => {
+  busy = v;
+  el.sendBtn.disabled = v;
+  el.stopBtn.classList.toggle('hidden', !v);
+  el.stopBtn.classList.toggle('flex', v);
+};
+
+const stopRequest = () => {
+  controller?.abort();
+  controller = null;
+  setLoading(false);
+};
+
+const setStatusBadge = (type, text) => {
+  const map = {
+    ok: 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300',
+    error: 'bg-red-500/10 border-red-500/20 text-red-300',
+    info: 'bg-violet-500/10 border-violet-500/20 text-violet-300',
+  };
+  const span = document.createElement('span');
+  span.className = `text-[11px] px-2.5 py-1 rounded-full border ${map[type] || map.info}`;
+  span.textContent = text;
+  el.responseStatus.replaceChildren(span);
+};
+
+const toggleStream = (on = !streamingEnabled) => {
+  streamingEnabled = on;
+  el.streamToggle.classList.toggle('on', on);
+  el.streamToggle.setAttribute('aria-checked', String(on));
+  el.streamLabel.textContent = on ? 'ON' : 'OFF';
+  el.streamLabel.className = `text-[11px] mono font-medium w-6 ${on ? 'text-violet-300' : 'text-zinc-500'}`;
+};
+
+el.streamToggle.addEventListener('click', () => toggleStream());
+el.streamToggle.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleStream(); }
+});
+
+el.examples.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-example]');
+  if (!btn) return;
+  el.input.value = btn.dataset.example;
+  el.input.focus();
+});
+
+el.input.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+    e.preventDefault();
+    el.form.requestSubmit();
+  }
+});
+
+el.stopBtn.addEventListener('click', stopRequest);
+el.clearBtn.addEventListener('click', () => {
+  stopRequest();
+  el.input.value = '';
+  el.responseContainer.classList.add('hidden');
+  el.input.focus();
+});
+
+el.copyBtn.addEventListener('click', async () => {
+  const text = el.responseContent.textContent || '';
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    el.copyBtn.textContent = '✓ คัดลอกแล้ว';
+    setTimeout(() => { el.copyBtn.textContent = 'คัดลอก'; }, 1800);
+  } catch {
+    el.copyBtn.textContent = 'คัดลอกไม่สำเร็จ';
+    setTimeout(() => { el.copyBtn.textContent = 'คัดลอก'; }, 1800);
+  }
+});
+
+const approxTokens = (text) => Math.ceil(text.length / 4);
+const formatBytes = (text) => `${new TextEncoder().encode(text).length} bytes`;
+
+function updateTokenUI(text, t0, final = false) {
+  const tokens = approxTokens(text);
+  const secs = Math.max(0.05, (performance.now() - t0) / 1000);
+  const tps = Math.round(tokens / secs);
+  el.tokenBar.style.width = `${Math.min(100, (tokens / 1000) * 100)}%`;
+  el.tokenCount.textContent = `~${tokens} tokens`;
+  el.streamSpeed.textContent = final ? `เฉลี่ย ${tps} tok/s` : `${tps} tok/s`;
+}
+
+function extractDelta(raw, isSSE) {
+  const cleaned = isSSE ? raw.replace(/^data:\s*/, '').trim() : raw.trim();
+  if (!cleaned || cleaned === '[DONE]') return { done: cleaned === '[DONE]', delta: '' };
+  try {
+    const obj = JSON.parse(cleaned);
+    return {
+      done: false,
+      delta: obj?.choices?.[0]?.delta?.content ?? obj?.delta?.text ?? obj?.content ?? obj?.text ?? obj?.message ?? '',
+    };
+  } catch {
+    return { done: false, delta: isSSE ? '' : raw };
+  }
+}
+
+async function consumeStream(response, t0, onFrame) {
+  const isSSE = (response.headers.get('content-type') || '').includes('event-stream');
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let fullText = '';
+  let rafId = 0;
+
+  const flush = () => {
+    rafId = 0;
+    onFrame(fullText);
+  };
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const line of lines) {
+      if (isSSE && !line.startsWith('data:')) continue;
+      const parsed = extractDelta(line, isSSE);
+      if (parsed.done) { buffer = ''; break; }
+      if (parsed.delta) fullText += parsed.delta;
+    }
+    if (!rafId) rafId = requestAnimationFrame(flush);
+  }
+
+  if (buffer.trim()) {
+    const parsed = extractDelta(buffer, isSSE);
+    if (!parsed.done && parsed.delta) fullText += parsed.delta;
+  }
+  if (rafId) cancelAnimationFrame(rafId);
+  onFrame(fullText);
+  return fullText;
+}
+
+async function checkStatus() {
+  el.statusText.textContent = 'กำลังตรวจสอบ...';
+  el.statusDot.className = 'relative rounded-full h-2.5 w-2.5 bg-zinc-600';
+  el.statusPulse.classList.add('hidden');
+  const t0 = performance.now();
+
+  try {
+    const res = await fetch(`${API_BASE}/api/health`, { signal: AbortSignal.timeout(8000) });
+    const ms = Math.round(performance.now() - t0);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json().catch(() => ({}));
+    el.statusDot.className = 'relative rounded-full h-2.5 w-2.5 bg-emerald-400';
+    el.statusPulse.classList.remove('hidden');
+    el.statusText.textContent = 'ออนไลน์';
+    el.statusText.className = 'text-[14px] font-medium text-emerald-300';
+    el.statusLatency.textContent = `${ms} ms`;
+    el.statusVersion.textContent = data.version || 'v1';
+  } catch {
+    const ms = Math.round(performance.now() - t0);
+    el.statusDot.className = 'relative rounded-full h-2.5 w-2.5 bg-red-400';
+    el.statusPulse.classList.add('hidden');
+    el.statusText.textContent = 'ออฟไลน์';
+    el.statusText.className = 'text-[14px] font-medium text-red-300';
+    el.statusLatency.textContent = `${ms} ms`;
+    el.statusVersion.textContent = '—';
+  }
+  el.statusUpdated.textContent = `อัปเดต ${new Date().toLocaleTimeString('th-TH')}`;
+}
+
+el.refreshStatus.addEventListener('click', checkStatus);
+checkStatus();
+
+el.form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const message = el.input.value.trim();
+  if (!message || busy) return;
+
+  stopRequest();
+  controller = new AbortController();
+  const timeoutId = setTimeout(() => controller?.abort(), streamingEnabled ? 120000 : 30000);
+
+  el.responseContainer.classList.remove('hidden');
+  el.responseContent.textContent = '';
+  el.responseContent.classList.toggle('stream-cursor', streamingEnabled);
+  el.responseTime.textContent = '';
+  el.responseSize.textContent = '';
+  el.tokenBarWrap.classList.toggle('hidden', !streamingEnabled);
+  el.tokenBar.style.width = '0%';
+  el.tokenCount.textContent = '0 tokens';
+  el.streamSpeed.textContent = '';
+  el.streamBadge.classList.toggle('hidden', !streamingEnabled);
+  setStatusBadge('info', 'กำลังส่ง...');
+  setLoading(true);
+
+  const t0 = performance.now();
+  let fullText = '';
+
+  try {
+    const res = await fetch(`${API_BASE}/api/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(streamingEnabled ? { Accept: 'text/event-stream' } : {}),
+      },
+      body: JSON.stringify({ message, stream: streamingEnabled }),
+      signal: controller.signal,
+    });
+
+    if (streamingEnabled && res.ok && res.body) {
+      fullText = await consumeStream(res, t0, (text) => {
+        el.responseContent.textContent = text;
+        updateTokenUI(text, t0);
+      });
+      updateTokenUI(fullText, t0, true);
+      setStatusBadge('ok', `${res.status} OK · stream`);
+    } else {
+      const raw = await res.text();
+      let data = null;
+      try { data = JSON.parse(raw); } catch {}
+      fullText = data?.response ?? data?.message ?? data?.content ?? raw;
+      el.responseContent.textContent = fullText;
+      setStatusBadge(res.ok ? 'ok' : 'error', `${res.status} ${res.ok ? 'OK' : 'Error'}`);
+    }
+
+    const ms = Math.round(performance.now() - t0);
+    el.responseTime.textContent = `${ms} ms`;
+    el.responseSize.textContent = formatBytes(fullText);
+  } catch (err) {
+    if (err.name === 'AbortError') {
+      el.responseContent.textContent = fullText ? `${fullText}\n\n[หยุดโดยผู้ใช้]` : 'ยกเลิกการส่ง';
+      setStatusBadge('info', 'หยุดแล้ว');
+    } else {
+      el.responseContent.textContent = `เกิดข้อผิดพลาด: ${err.message}`;
+      setStatusBadge('error', 'Error');
+    }
+  } finally {
+    clearTimeout(timeoutId);
+    el.responseContent.classList.remove('stream-cursor');
+    el.streamBadge.classList.add('hidden');
+    setLoading(false);
+    controller = null;
+  }
+});
+</script>
+</body>
+</html>

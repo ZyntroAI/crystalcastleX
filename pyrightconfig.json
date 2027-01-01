@@ -1,0 +1,15 @@
+[tool.pyright]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+include = ["app", "tests"]
+exclude = ["**/alembic/**", "**/__pycache__", ".venv"]
+
+# บังคับยกระดับกฎเกี่ยวกับ Any ให้เป็น error จริง
+reportAny = "error"
+reportExplicitAny = "error"
+reportUnknownMemberType = "error"
+reportUnknownParameterType = "error"
+reportUnknownArgumentType = "error"
+reportUnknownVariableType = "error"
+reportMissingTypeStubs = "error"
+reportUnnecessaryTypeIgnoreComment = "error"

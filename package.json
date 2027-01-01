@@ -10,6 +10,15 @@
     "README.md"
   ],
   "scripts": {
+{
+    "typecheck": "tsc --build --noEmit",
+    "typecheck:app": "tsc -p tsconfig.app.json --noEmit",
+    "typecheck:node": "tsc -p tsconfig.node.json --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "verify": "npm run typecheck && npm run lint"
+  }
+}
+
     "dev": "next dev",
     "build": "next build && tsup src/index.ts --format cjs,esm --dts",
     "start": "next start",

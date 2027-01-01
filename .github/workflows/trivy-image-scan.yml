@@ -5,19 +5,29 @@ on:
     branches: [main]
   pull_request: {}
 
+concurrency:
+  group: trivy-scan-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
-  security-events: write   # ✅ Required for CodeQL upload
+  security-events: write
   actions: read
 
 jobs:
   scan:
     name: 🛡️ Trivy Image Scan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
 
       - name: Build image
         uses: docker/build-push-action@v6
@@ -25,21 +35,49 @@ jobs:
           context: .
           load: true
           tags: local:scan
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - name: Run Trivy scan
-        uses: aquasecurity/trivy-action@master
+      - name: Cache Trivy DB
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/trivy
+          key: trivy-db-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: |
+            trivy-db-${{ runner.os }}-
+
+      - name: Run Trivy scan (SARIF)
         id: trivy-scan
+        uses: aquasecurity/trivy-action@0.30.0 # แนะนำให้ pin เป็น tag/SHA ที่ทีมตรวจสอบแล้ว
         with:
           image-ref: local:scan
           format: sarif
           output: trivy.sarif
+          cache-dir: ~/.cache/trivy
           severity: CRITICAL,HIGH
-          exit-code: "1"
           ignore-unfixed: true
+          exit-code: "0"
 
-      - name: Upload results to GitHub (CodeQL v4)
+      - name: Upload results to GitHub Security
         uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: trivy.sarif
           category: trivy-image-scan
+
+      - name: Verify scan findings
+        if: steps.trivy-scan.outputs.scan-ref != '' && hashFiles('trivy.sarif') != ''
+        run: |
+          python3 - <<'EOF'
+          import json, sys
+          with open("trivy.sarif", "r", encoding="utf-8") as f:
+              data = json.load(f)
+          results = [
+              r for run in data.get("runs", [])
+              for r in run.get("results", [])
+          ]
+          if results:
+              print(f"Found {len(results)} CRITICAL/HIGH vulnerability finding(s) in trivy.sarif.")
+              sys.exit(1)
+          print("No CRITICAL/HIGH vulnerabilities found.")
+          EOF

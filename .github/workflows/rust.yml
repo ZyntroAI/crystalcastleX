@@ -2,9 +2,23 @@ name: 🦀 Rust CI
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main
   pull_request:
-    branches: [ main ]
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: rust-ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
 
 jobs:
   build-test:
@@ -15,6 +29,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -23,19 +39,35 @@ jobs:
 
       - name: Cache Cargo dependencies
         uses: Swatinem/rust-cache@v2
-        with:
-          cache-directories: |
-            ~/.cargo/bin
-            target
 
       - name: Check formatting
-        run: cargo fmt --all -- --check
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo fmt --all -- --check
 
       - name: Run Clippy linter
-        run: cargo clippy -- -D warnings
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo clippy --workspace --all-targets -- -D warnings
 
-      - name: Build
-        run: cargo build --verbose
+      - name: Build workspace
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "Cargo.lock" ]; then
+            cargo build --workspace --locked
+          else
+            cargo build --workspace
+          fi
 
       - name: Run tests
-        run: cargo test --verbose
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "Cargo.lock" ]; then
+            cargo test --workspace --locked
+          else
+            cargo test --workspace
+          fi

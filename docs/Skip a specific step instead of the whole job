@@ -1,0 +1,149 @@
+Skip a specific step instead of the whole job
+
+Put `if` on the individual step. The step is marked skipped, but the job and its other steps continue normally.
+
+## Skip a Step Outside Main
+
+```yaml
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Deploy
+        if: github.ref == 'refs/heads/main'
+        run: ./deploy.sh
+```
+
+On a feature branch, the deploy step is skipped while checkout and any later steps still run.
+
+## Skip a Step on Draft PRs
+
+```yaml
+      - name: Run end-to-end tests
+        if: github.event.pull_request.draft == false
+        run: npx playwright test
+```
+
+The job remains green, with the step shown as skipped.
+
+## Skip Based on a Previous Step Output
+
+```yaml
+      - name: Check for changes
+        id: changes
+        run: |
+          if git diff --quiet HEAD~1 -- src/; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        if: steps.changes.outputs.changed == 'true'
+        run: npm run build
+```
+
+This pattern avoids running expensive steps when relevant files didn't change.
+
+## Skip Based on a Label
+
+```yaml
+      - name: Deploy preview
+        if: ${{ !contains(github.event.pull_request.labels.*.name, 'no-preview') }}
+        run: ./scripts/deploy-preview.sh
+```
+
+## Skip If a Secret Is Missing
+
+Secrets can't be referenced directly in `if`. Map the secret to an environment variable first:
+
+```yaml
+      - name: Deploy
+        if: env.DEPLOY_TOKEN != ''
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: ./deploy.sh
+```
+
+The `env` value is available to the `if` condition on the same step.
+
+## Skip on Forks
+
+```yaml
+      - name: Upload coverage
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: codecov/codecov-action@v5
+```
+
+## Combine Conditions
+
+```yaml
+      - name: Deploy
+        if: >-
+          github.ref == 'refs/heads/main' &&
+          env.DEPLOY_TOKEN != '' &&
+          !contains(github.event.head_commit.message, '[skip deploy]')
+        env:
+          DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+        run: ./deploy.sh
+```
+
+## Run Only After a Failure
+
+Step-level `if` still has an implicit `success()` check. To run after an earlier step fails, include a status function:
+
+```yaml
+      - name: Upload failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure
+          path: test-results/
+```
+
+## Always Upload Reports
+
+```yaml
+      - name: Upload test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: reports/
+```
+
+This runs after success or failure, but not when the workflow is cancelled.
+
+## Skip vs continue-on-error
+
+These do different things:
+
+- `if: condition` — skips the step entirely when false.
+- `continue-on-error: true` — runs the step but doesn't fail the job if it errors.
+
+```yaml
+      - name: Optional audit
+        continue-on-error: true
+        run: npm audit
+```
+
+Use `if` when the step shouldn't run, and `continue-on-error` when it should run but failure is tolerable.
+
+## Job-Level vs Step-Level
+
+```yaml
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'   # skips the whole job
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./prepare.sh
+
+      - name: Notify
+        if: always()                       # still runs after prepare fails
+        run: ./notify.sh
+```
+
+A false job-level `if` skips every step. A false step-level `if` skips only that step.
+
+For your pipeline, keep the job running and gate only the risky or expensive step, such as deployment, preview environments, coverage upload, or end-to-end tests.
+

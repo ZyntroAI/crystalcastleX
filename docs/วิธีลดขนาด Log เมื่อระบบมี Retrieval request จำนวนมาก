@@ -1,0 +1,279 @@
+วิธีลดขนาด Log เมื่อระบบมี Retrieval request จำนวนมาก
+
+วิธีลดขนาด Log ที่ปลอดภัยที่สุดคือ **ลดที่ต้นทางก่อนจัดเก็บ → รวมเหตุการณ์ซ้ำ → สุ่มเฉพาะ event ที่มีความเสี่ยงต่ำ → แยกชั้นตามอายุ** โดยไม่แตะ audit event ที่เกี่ยวกับการอนุญาตหรือปฏิเสธสิทธิ์ เพราะเป็นหลักฐานที่ต้องเก็บครบ[1][2]
+
+## หลักการสำคัญ
+
+- **Audit event ด้านสิทธิ์ต้องเก็บครบ 100%** ทั้ง allow และ deny
+- **Sampling ใช้ได้เฉพาะ event ที่ไม่ใช่หลักฐาน** เช่น retrieval ปกติที่สำเร็จ
+- **Error, deny, ช้า, และผิดปกติต้องมี priority สูง** ไม่ถูกสุ่มทิ้ง
+- **ลดที่ collector ก่อนเขียนลง storage** เพื่อประหยัดทั้งเครือข่ายและพื้นที่
+- **เก็บรายละเอียดช่วงสั้น แล้วเก็บสรุปช่วงยาว** เพื่อรักษาความสามารถในการสอบสวน[1][3]
+
+## แบ่ง Event ตามระดับความสำคัญ
+
+| ระดับ | ตัวอย่าง | นโยบาย |
+|---|---|---|
+| Critical | deny, ACL mismatch, deletion, permission change, error | เก็บ 100% |
+| Important | retrieval ที่ใช้ในคำตอบ, citation, ผลลัพธ์ว่าง | เก็บ 100% หรือ 90–100% |
+| Normal | retrieval สำเร็จที่ไม่ถูกใช้ในคำตอบ | สุ่ม 10–50% |
+| Verbose | cache hit, health check, retry ปกติ | สุ่ม 1–10% หรือรวมเป็นตัวเลข |
+| Debug | รายละเอียด embedding, filter expansion | ปิดใน production |
+
+หลักนี้ทำให้ event ที่ใช้อธิบายเหตุการณ์ยังอยู่ครบ ขณะที่ event ปริมาณมากแต่คุณค่าต่ำถูกลดลง[4][5]
+
+## 1. ลดข้อมูลก่อนเขียน (Pre-storage Reduction)
+
+ทำที่ collector หรือ ingestion pipeline:
+
+- ตัดฟิลด์ที่ไม่ได้ใช้ เช่น `user_agent`, `hostname`, `stack_trace` ใน event ปกติ
+- ลบฟิลด์ซ้ำที่deriveได้ เช่น เก็บ `policy_version` อย่างเดียว ไม่ต้องเก็บ policy เต็ม
+- ใช้ `query_hash` แทนข้อความคำถาม
+- ไม่เก็บเนื้อหา chunk เก็บเฉพาะ `chunk_id` และ `content_hash`
+- รวม event ที่เกิดในคำขอเดียวกันเป็น record เดียวเมื่อทำได้
+- Drop health check และ probe ที่ไม่มีความหมายด้าน audit
+
+การกรองที่ต้นทางลดปริมาณได้มากกว่าการบีบอัดภายหลัง เพราะข้อมูลที่ถูกทิ้งไม่ต้องเดินทางหรือถูก index[1][6]
+
+## 2. รวม Request และ Chunk Event
+
+แทนที่จะเขียนหนึ่ง event ต่อ chunk ให้รวมเป็น array ภายใน event เดียว:
+
+```json
+{
+  "event_id": "evt-01J8X9K2",
+  "event_type": "retrieval.request",
+  "request_id": "req-7a31f9",
+  "occurred_at": "2027-01-02T09:15:01Z",
+  "user_id": "u-102",
+  "tenant_id": "tenant-acme",
+  "summary": {
+    "chunks_retrieved": 6,
+    "chunks_allowed": 5,
+    "chunks_denied": 1,
+    "used_in_answer": 2
+  },
+  "chunks": [
+    {"chunk_id": "doc-142:v3:sec-02:c003", "rank": 1, "decision": "allow", "used": true},
+    {"chunk_id": "doc-142:v3:sec-02:c004", "rank": 2, "decision": "allow", "used": false},
+    {"chunk_id": "doc-991:v2:sec-07:c001", "rank": 3, "decision": "deny", "reason": "no_matching_principal"}
+  ]
+}
+```
+
+ข้อดี:
+
+- ลดจำนวน record ลงหลายเท่า
+- คงความสัมพันธ์ระหว่าง request กับ chunk
+- ลด overhead ของ JSON key ที่ซ้ำในทุก record
+- ค้นหาตาม `request_id` ได้เร็วขึ้น
+
+ข้อควรระวังคือ chunk ที่ถูก deny ต้องยังปรากฏใน array เพื่อไม่ให้สูญเสียหลักฐาน
+
+## 3. Aggregate Event ที่ซ้ำกัน
+
+สำหรับ event ที่เกิดซ้ำมาก เช่น cache hit หรือผลลัพธ์ว่าง ให้รวมเป็นสถิติต่อช่วงเวลา:
+
+```json
+{
+  "event_type": "retrieval.aggregate",
+  "window_start": "2027-01-02T09:00:00Z",
+  "window_end": "2027-01-02T10:00:00Z",
+  "tenant_id": "tenant-acme",
+  "counts": {
+    "requests": 18420,
+    "cache_hits": 12100,
+    "empty_results": 320,
+    "denials": 47
+  },
+  "latency": {
+    "p50_ms": 140,
+    "p95_ms": 420,
+    "p99_ms": 880
+  }
+}
+```
+
+การรวมแบบนี้เหมาะกับ dashboard และการวิเคราะห์แนวโน้ม แต่ไม่ควรใช้แทน audit event รายบุคคลเมื่อต้องสอบสวน[4][7]
+
+## 4. Sampling ที่ปลอดภัย
+
+ใช้การสุ่มแบบมีเงื่อนไข ไม่ใช่สุ่มทั้ง stream:
+
+```python
+def should_log(event):
+    if event.decision == "deny":
+        return True
+    if event.error:
+        return True
+    if event.latency_ms > 1000:
+        return True
+    if event.used_in_answer:
+        return True
+    if event.event_type == "retrieval.request":
+        return random() < 0.10
+    if event.cache_hit:
+        return random() < 0.01
+    return random() < 0.25
+```
+
+หลักการคือ **เก็บทุกอย่างที่ผิดปกติหรือมีผลต่อคำตอบ** และสุ่มเฉพาะเส้นทางปกติที่ซ้ำมาก[2][3]
+
+ควรบันทึกอัตราการสุ่มไว้ใน event ด้วย:
+
+```json
+{
+  "sampling": {
+    "sampled": true,
+    "rate": 0.10,
+    "policy": "normal-retrieval-v2"
+  }
+}
+```
+
+เพื่อให้การวิเคราะห์ทราบว่าตัวเลขที่เห็นเป็นเพียงตัวอย่าง ไม่ใช่ทั้งหมด
+
+## 5. ลดขนาดฟิลด์
+
+มาตรการที่ได้ผลโดยไม่สูญเสียข้อมูลสำคัญ:
+
+- ใช้รหัสสั้นแทนชื่อยาว เช่น `tenant-acme` → `t-acme`
+- เก็บ timestamp เป็น Unix milliseconds แทน ISO string
+- ใช้ enum แทนข้อความอิสระ
+- ตัดฟิลด์ที่เป็น `null` หรือค่าว่างออก
+- ใช้ dictionary encoding กับค่าที่ซ้ำ เช่น ชื่อ service, region, model
+- เก็บ `principal_set` เป็น hash เมื่อไม่ต้องตรวจรายชื่อในภายหลัง
+- ใช้ columnar format เช่น Parquet สำหรับการเก็บระยะยาว
+
+การเข้ารหัสแบบ columnar และ dictionary ช่วยลดพื้นที่ได้หลายเท่าเมื่อเทียบกับ JSON แถวต่อแถว[1][8]
+
+## 6. บีบอัดตามชั้นข้อมูล
+
+| ชั้น | อายุ | รูปแบบ | การเข้าถึง |
+|---|---|---|---|
+| Hot | 0–7 วัน | JSON หรือ columnar ที่ index ครบ | ค้นหาแบบ interactive |
+| Warm | 8–30 วัน | Parquet + ZSTD | ค้นหาเป็นครั้งคราว |
+| Cold | 31 วัน–1 ปี | Object storage + ZSTD หรือ gzip | เรียกดูเมื่อสอบสวน |
+| Archive | ตามข้อกำหนด | บีบอัดสูง แยกสื่อ | เก็บเพื่อ compliance |
+
+การบีบอัดแบบ columnar ให้อัตราส่วนสูงมากกับ log ที่มีโครงสร้างซ้ำ และลดต้นทุนได้จริงเมื่อเทียบกับเก็บ JSON ดิบ[1][8]
+
+## 7. ลดความถี่ในการเขียน
+
+- Buffer event ในหน่วยความจำแล้วเขียนเป็น batch ทุก 1–5 วินาที
+- ใช้ async write ไม่บล็อก request path
+- รวม event ของ request เดียวกันเป็น batch
+- ใช้ streaming pipeline ที่รองรับ backpressure
+- หลีกเลี่ยงการเขียน log ต่อ chunk แยกบรรทัด
+
+การเขียนเป็น batch ลด overhead ต่อ record และลดจำนวน transaction ต่อ storage อย่างมีนัยสำคัญ
+
+## 8. กำหนด Retention ตามประเภท
+
+ตัวอย่างนโยบาย:
+
+```yaml
+retention:
+  critical_security:
+    hot: 90d
+    archive: 2y
+  authorization_decisions:
+    hot: 90d
+    archive: 1y
+  retrieval_normal:
+    hot: 7d
+    archive: 90d
+  cache_and_health:
+    hot: 1d
+    archive: none
+  aggregates:
+    hot: 30d
+    archive: 2y
+```
+
+ควรเก็บ audit log ด้านความปลอดภัยออนไลน์อย่างน้อย 90 วัน และเก็บฉบับ archive ตามข้อกำหนดขององค์กรหรือกฎหมาย[9]
+
+## 9. เก็บ Summary แทน Raw เมื่อผ่านช่วงสอบสวน
+
+หลัง 30 วัน ให้แปลง event รายละเอียดเป็นสรุปรายวัน:
+
+```json
+{
+  "date": "2026-12-01",
+  "tenant_id": "tenant-acme",
+  "requests": 482100,
+  "unique_users": 1240,
+  "chunks_retrieved": 2100000,
+  "denials": 830,
+  "top_documents": ["doc-142", "doc-155"],
+  "policy_versions": ["4.2"],
+  "integrity_hash": "sha256:..."
+}
+```
+
+วิธีนี้รักษาความสามารถในการตรวจสอบแนวโน้มและเหตุการณ์ผิดปกติในระยะยาว โดยไม่ต้องเก็บ raw event ทั้งหมด[10]
+
+## 10. ตรวจสอบคุณภาพหลังลดขนาด
+
+หลังใช้มาตรการลด log ต้องตรวจว่า:
+
+- เหตุการณ์ deny ยังถูกบันทึกครบ
+- คำขอที่ผิดพลาดยังตรวจสอบย้อนหลังได้
+- อัตราการสุ่มถูกบันทึกและใช้ในการตีความสถิติ
+- ไม่มีช่องว่างของ `request_id` ที่อธิบายไม่ได้
+- การสอบสวนตัวอย่างย้อนหลังยังทำได้ภายในเวลาที่กำหนด
+- retention และ deletion ทำงานถูกต้อง
+
+## ตัวอย่างสถาปัตยกรรม
+
+```text
+Application
+    ↓
+OpenTelemetry Collector
+    ├── Drop debug/health
+    ├── Redact PII
+    ├── Enrich tenant/policy
+    └── Route ตามระดับ
+         ├── Critical → เก็บ 100%
+         ├── Normal → สุ่ม 10–25%
+         └── Verbose → aggregate
+    ↓
+Hot storage (7 วัน)
+    ↓
+Warm storage (30 วัน, Parquet + ZSTD)
+    ↓
+Cold archive (ตาม retention)
+```
+
+## Checklist
+
+- แยก critical ออกจาก normal event ชัดเจน
+- deny, error, ช้า และ used_in_answer ไม่ถูกสุ่ม
+- บันทึก sampling rate ทุก event
+- รวม chunk event เป็น array ใน request เดียว
+- Aggregate event ที่ซ้ำมาก
+- ตัดฟิลด์ที่ไม่จำเป็นและใช้ hash แทนข้อความ
+- ใช้ batch write และ async
+- ใช้ columnar + compression ในชั้น warm/cold
+- มี retention ตามประเภทข้อมูล
+- เก็บ summary ระยะยาวแทน raw
+- ตรวจสอบว่าการลด log ไม่ทำให้ audit ขาดตอน
+
+จุดสมดุลที่แนะนำคือ **เก็บ audit event ด้านสิทธิ์ครบ 100% แต่ลด retrieval ปกติด้วยการรวม event และสุ่มแบบมีเงื่อนไข** วิธีนี้มักลดปริมาณได้ 60–90% โดยยังรักษาหลักฐานที่จำเป็นสำหรับการสอบสวนและการปฏิบัติตามกฎหมายไว้ได้[4][10]
+
+การอ้างอิง:
+[1] What is log management? Lifecycle, retention, and tooling https://clickhouse.com/resources/engineering/what-is-log-management
+[2] Observability and Audit Trail Requirements (2026) https://dev.to/noahcontrolplane/observability-and-audit-trail-requirements-2026-34j3
+[3] How to Reduce Kubernetes Log Ingestion Costs Without Losing Observability https://www.groundcover.com/guides/reduce-kubernetes-log-ingestion-costs
+[4] Strategies for Reducing Log Volume https://docs.datadoghq.com/observability_pipelines/guide/strategies_for_reducing_log_volume/
+[5] Observability Cost Optimization: 12 Tactics That Actually Work https://openobserve.ai/blog/observability-cost-optimization-tactics/
+[6] Log Retention: Policies, Best Practices and Tiering (With Examples) https://last9.io/blog/log-retention/
+[7] Data Reduction | Edge Delta Documentation https://docs.edgedelta.com/data-reduction/
+[8] Logdy Pro Part II: Advanced Log Compression and Storage Architecture https://logdy.dev/blog/post/logdy-pro-series/logdy-pro-part-ii-storage
+[9] Logging, Retention and Evidence Management Guide https://bomastack.gov.mw/guides/monitoring-logging-and-evidence-management/logging-retention-and-evidence-management-guide
+[10] Sustainable Practices in Large-Scale Log Data Management https://ctrlb.ai/blogs/sustainable-practices-in-large-scale-log-data-mana
+[11] Log Sampling: Techniques, Challenges & Best Practices https://www.groundcover.com/learn/logging/log-sampling
+[12] Best Practices for Log Management https://docs.datadoghq.com/logs/guide/best-practices-for-log-management/
+[13] Best Format for Compressed Log Files: gzip vs zstd vs xz https://rankmeter.ai/blog/what-is-the-best-format-for-compressed-log-files/
+[14] What compression techniques reduce log storage expenses? https://weare.fi/en/what-compression-techniques-reduce-log-storage-expenses/
+[15] Centralized Log Collection: Enterprise Strategies & Best Practices https://logit.io/blog/post/centralized-log-collection-strategies-enterprise/

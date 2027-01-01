@@ -128,3 +128,184 @@ jobs:
           set -euo pipefail
           cat version/CrystalCastle/README_SUMMARY.md
           echo "Open PRs: ${{ steps.metrics.outputs.open_count }} | Failing PRs: ${{ steps.metrics.outputs.fail_count }}"
+
+      - name: Fetch open PRs with pagination (GraphQL)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          OWNER="${GITHUB_REPOSITORY%%/*}"
+          REPO="${GITHUB_REPOSITORY#*/}"
+          CURSOR=""
+          ALL_PRS_FILE="${RUNNER_TEMP}/all_prs.json"
+          echo "[]" > "${ALL_PRS_FILE}"
+
+          QUERY='query($owner: String!, $repo: String!, $cursor: String) {
+            repository(owner: $owner, name: $repo) {
+              pullRequests(states: OPEN, first: 100, after: $cursor, orderBy: {field: UPDATED_AT, direction: DESC}) {
+                pageInfo {
+                  hasNextPage
+                  endCursor
+                }
+                nodes {
+                  number
+                  title
+                  state
+                  isDraft
+                  updatedAt
+                  url
+                  author {
+                    login
+                  }
+                  commits(last: 1) {
+                    nodes {
+                      commit {
+                        statusCheckRollup {
+                          contexts(last: 50) {
+                            nodes {
+                              ... on CheckRun {
+                                name
+                                status
+                                conclusion
+                              }
+                              ... on StatusContext {
+                                context
+                                state
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }'
+
+          while true; do
+            if [ -n "${CURSOR}" ]; then
+              RESP="$(gh api graphql -f query="${QUERY}" -F owner="${OWNER}" -F repo="${REPO}" -F cursor="${CURSOR}")"
+            else
+              RESP="$(gh api graphql -f query="${QUERY}" -F owner="${OWNER}" -F repo="${REPO}" -F cursor="")"
+            fi
+
+            python3 - "${ALL_PRS_FILE}" "${RUNNER_TEMP}/page_info.json" <<'PY'
+          import json
+          import pathlib
+          import sys
+
+          all_path, page_path = sys.argv[1:3]
+          data = json.loads(sys.stdin.read())
+          pr_conn = data["data"]["repository"]["pullRequests"]
+          nodes = pr_conn["nodes"]
+
+          normalized = []
+          for n in nodes:
+              contexts = []
+              commit_nodes = (n.get("commits") or {}).get("nodes") or []
+              if commit_nodes:
+                  rollup = (commit_nodes[0].get("commit") or {}).get("statusCheckRollup") or {}
+                  contexts = (rollup.get("contexts") or {}).get("nodes") or []
+
+              normalized.append({
+                  "number": n["number"],
+                  "title": n["title"],
+                  "state": n["state"],
+                  "isDraft": bool(n.get("isDraft")),
+                  "updatedAt": n.get("updatedAt"),
+                  "url": n.get("url"),
+                  "author": (n.get("author") or {}).get("login"),
+                  "statusCheckRollup": contexts,
+              })
+
+          existing = json.loads(pathlib.Path(all_path).read_text(encoding="utf-8"))
+          existing.extend(normalized)
+          pathlib.Path(all_path).write_text(
+              json.dumps(existing, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8",
+          )
+          pathlib.Path(page_path).write_text(json.dumps(pr_conn["pageInfo"]), encoding="utf-8")
+          PY <<<"${RESP}"
+
+            HAS_NEXT="$(python3 -c 'import json, sys; print(str(json.load(open(sys.argv[1]))["hasNextPage"]).lower())' "${RUNNER_TEMP}/page_info.json")"
+            if [ "${HAS_NEXT}" != "true" ]; then
+              break
+            fi
+            CURSOR="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["endCursor"] or "")' "${RUNNER_TEMP}/page_info.json")"
+          done
+
+          cp "${ALL_PRS_FILE}" version/CrystalCastle/pr_status.json
+
+      - name: Compute PR & CI failure metrics (Draft vs Ready)
+        id: metrics
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          src = pathlib.Path("version/CrystalCastle/pr_status.json")
+          prs = json.loads(src.read_text(encoding="utf-8"))
+
+          def is_failing(pr: dict) -> bool:
+              for item in pr.get("statusCheckRollup") or []:
+                  conclusion = (item.get("conclusion") or "").upper()
+                  state = (item.get("state") or "").upper()
+                  if conclusion in {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"} or state in {"ERROR", "FAILURE"}:
+                      return True
+              return False
+
+          draft_prs = [pr for pr in prs if pr.get("isDraft")]
+          ready_prs = [pr for pr in prs if not pr.get("isDraft")]
+
+          failing_ready = [pr for pr in ready_prs if is_failing(pr)]
+          failing_draft = [pr for pr in draft_prs if is_failing(pr)]
+
+          summary_lines = [
+              "# PR Status Report",
+              "",
+              f"- Repository: `{os.environ.get('GITHUB_REPOSITORY', '')}`",
+              f"- Open PRs (total): **{len(prs)}**",
+              f"- Ready-for-review PRs: **{len(ready_prs)}** (CI failing: **{len(failing_ready)}**)",
+              f"- Draft PRs: **{len(draft_prs)}** (CI failing: **{len(failing_draft)}**)",
+              "",
+          ]
+
+          if failing_ready:
+              summary_lines.append("## Failing Ready-for-Review PRs")
+              for pr in failing_ready:
+                  summary_lines.append(f"- #{pr['number']} [{pr['title']}]({pr['url']}) (@{pr.get('author') or 'unknown'})")
+              summary_lines.append("")
+
+          if failing_draft:
+              summary_lines.append("## Failing Draft PRs")
+              for pr in failing_draft:
+                  summary_lines.append(f"- #{pr['number']} [{pr['title']}]({pr['url']}) (@{pr.get('author') or 'unknown'})")
+              summary_lines.append("")
+
+          pathlib.Path("version/CrystalCastle/README_SUMMARY.md").write_text(
+              "\n".join(summary_lines) + "\n",
+              encoding="utf-8",
+          )
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as f:
+                  f.write(f"open_count={len(prs)}\n")
+                  f.write(f"ready_count={len(ready_prs)}\n")
+                  f.write(f"draft_count={len(draft_prs)}\n")
+                  f.write(f"ready_fail_count={len(failing_ready)}\n")
+                  f.write(f"draft_fail_count={len(failing_draft)}\n")
+                  f.write(f"fail_count={len(failing_ready) + len(failing_draft)}\n")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(summary_lines) + "\n")
+          PY
+

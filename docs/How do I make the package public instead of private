@@ -1,0 +1,65 @@
+How do I make the package public instead of private
+
+New GHCR packages start as private, even when the repository is public. Visibility is a separate setting and must be changed manually in the package settings after the first successful push.[1][2]
+
+## Steps to Make It Public
+
+1. Push the image at least once so the package exists.
+2. Open the package page. For a personal account, go to your profile, then the **Packages** tab, and select the container package. For an organization, open the organization's **Packages** tab.
+3. Click **Package settings** on the right side of the package page.[3]
+4. Scroll to the **Danger Zone** section at the bottom.
+5. Click **Change visibility**, select **Public**, and confirm.[3]
+
+For organization-owned packages, you can go directly to the organization's packages page, select the image, and follow the same Package settings path.[3]
+
+## Direct URL Pattern
+
+For a personal account:
+
+```text
+https://github.com/users/<username>/packages/container/<package-name>/settings
+```
+
+For an organization:
+
+```text
+https://github.com/orgs/<org>/packages/container/<package-name>/settings
+```
+
+The package name is usually the repository name, since the workflow publishes to `ghcr.io/<owner>/<repo>`.
+
+## Verify Anonymous Access
+
+Once public, the image should pull without logging in:
+
+```bash
+docker logout ghcr.io
+docker pull ghcr.io/<owner>/<repo>:latest
+```
+
+If that still returns `denied`, the package is still private, the name is wrong, or the package isn't linked to the repository.[1]
+
+## Important Caveats
+
+- Making a package public is effectively one-way through the UI; GitHub warns that you cannot make it private again after changing visibility.[3]
+- Repository visibility does not propagate to the package. A public repo can still have a private container package.[1]
+- There's no REST API endpoint for changing GHCR package visibility, so this has to be done through the web UI.[2]
+- Your workflow needs no changes; it will keep pushing to the same tags whether the package is public or private.
+
+If your organization blocks members from changing package visibility, an organization owner must enable "Allow members to change container package visibility to public" in the organization's package settings first.
+
+การอ้างอิง:
+[1] How to fix ghcr.io denied when pulling a public Docker image https://jacar.es/en/fix-ghcr-io-denied-public-image/
+[2] GHCR Hands-On: Log In, Push, Pull, List and Delete Container ... https://www.ros-developer.com/2026/10/05/ghcr-hands-on-log-in-push-pull-list-and-delete-container-images/
+[3] Configuring a package's access control and visibility https://docs.github.com/en/enterprise-cloud@latest/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility
+[4] How to Push an Image to GitHub Container Registry with Podman https://oneuptime.com/blog/post/2026-03-16-push-image-github-container-registry-podman/view
+[5] `DENIED: permission_denied: read_package` when pulling from GHCR despite public repo · Issue #12 · RightNow-AI/openfang https://github.com/RightNow-AI/openfang/issues/12
+[6] GitHub Container Registry (GHCR) - UMN Github Docs https://github-docs.devex.oit.umn.edu/container-registry/
+[7] GHCR Onboarding Guide · GitHub https://gist.github.com/alifnuryana/5e77d03129dd3b1f71e464a01e3a49f3
+[8] BuildABiocWorkshop • BuildABiocWorkshop https://bioconductor.github.io/BuildABiocWorkshop/
+[9] Build & Ship: GitHub Container Registry & Kubernetes https://itnext.io/build-ship-github-container-registry-kubernetes-aa06029b3f21?gi=5172bbeacd4a
+[10] Configuring a package's access control and visibility https://docs.github.com/api/article?pathname=/en/enterprise-cloud@latest/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility
+[11] k8s-ephemeral-environments/docs/guides/onboarding-new-repo.md at main · koder-cat/k8s-ephemeral-environments https://github.com/koder-cat/k8s-ephemeral-environments/blob/main/docs/guides/onboarding-new-repo.md
+[12] GitHub Container Registry (GHCR) https://unpkg.com/vibecodekit@1.0.11/.claude/skills/vibe-deployer/registries/github-ghcr.md
+[13] Pushing container images to GitHub Container Registry https://www.willvelida.com/posts/pushing-container-images-to-github-container-registry/
+[14] akeyless-secrets-operator/docs/ghcr-visibility.md at main · akeyless-community/akeyless-secrets-operator https://github.com/akeyless-community/akeyless-secrets-operator/blob/main/docs/ghcr-visibility.md

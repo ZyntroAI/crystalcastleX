@@ -1,0 +1,155 @@
+Continue on step failure instead of stopping
+
+Set `continue-on-error: true` on the step. The step can fail, but GitHub treats its conclusion as successful and runs the remaining steps.[1]
+
+## Step-Level
+
+```yaml
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+
+      - name: Audit dependencies
+        continue-on-error: true
+        run: npm audit
+
+      - name: Run tests
+        run: npm test
+```
+
+If `npm audit` fails, the job continues to `npm test`. The job's final status depends on the remaining steps.
+
+## Inspect the Real Result
+
+A step with `continue-on-error` has two values:
+
+- `outcome` — the actual result, such as `failure`.
+- `conclusion` — the result after `continue-on-error`, usually `success`.[2]
+
+Use `outcome` when you need to react to the failure:
+
+```yaml
+      - name: Audit dependencies
+        id: audit
+        continue-on-error: true
+        run: npm audit
+
+      - name: Report audit failure
+        if: steps.audit.outcome == 'failure'
+        run: echo "Audit found vulnerabilities" >> "$GITHUB_STEP_SUMMARY"
+```
+
+This records the problem without failing the pipeline.
+
+## Capture Logs but Keep Going
+
+```yaml
+      - name: Optional visual tests
+        id: visual
+        continue-on-error: true
+        run: npx playwright test --grep @visual
+
+      - name: Upload visual diffs
+        if: steps.visual.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-diffs
+          path: test-results/
+```
+
+The visual test failure is visible, its artifacts are preserved, and the pipeline continues.
+
+## Job-Level
+
+```yaml
+jobs:
+  experimental:
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run test:experimental
+```
+
+This prevents the workflow run from failing when the entire job fails. Use it for non-blocking experiments, not for required checks.[1]
+
+## Matrix Jobs
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+        experimental: [false]
+        include:
+          - node: 24
+            experimental: true
+
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm test
+```
+
+Stable Node versions must pass. The experimental Node 24 leg can fail without failing the workflow. `fail-fast: false` keeps other matrix jobs running when one fails.[3]
+
+## Do Not Use It for Required Checks
+
+Avoid `continue-on-error` on:
+
+- Unit or integration tests that should block merges.
+- Lint or typecheck in a required CI job.
+- Production deployments.
+- Security scans you intend to enforce.
+
+Branch protection only sees the workflow's final status. If a failing test is marked continue-on-error, the required check still passes.
+
+## Do Not Use `|| true`
+
+```yaml
+- run: npm test || true
+```
+
+This hides the failure from GitHub entirely. The step reports success, `outcome` is `success`, and you can't detect or report the failure later. Use `continue-on-error` instead.
+
+## Use a Separate Non-Blocking Job
+
+For optional checks, a separate job is often cleaner than making a required job non-blocking:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm ci
+      - run: npm test
+
+  audit:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - run: npm audit
+```
+
+Branch protection can require `test` while `audit` remains informational.
+
+For your React pipeline, reserve `continue-on-error` for optional audits, experimental browser tests, or preview deployments. Keep lint, typecheck, unit tests, and production deploys strict.
+
+การอ้างอิง:
+[1] Workflow syntax for GitHub Actions https://docs.github.com/en/enterprise-server@3.0/actions/using-workflows/workflow-syntax-for-github-actions
+[2] runner/docs/adrs/0274-step-outcome-and-conclusion.md at main · actions/runner https://github.com/actions/runner/blob/main/docs/adrs/0274-step-outcome-and-conclusion.md
+[3] Running variations of jobs in a workflow https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/run-job-variations
+[4] Using a matrix for your jobs - GitHub Enterprise Server 3.8 Docs https://docs.github.com/en/enterprise-server@3.8/actions/using-jobs/using-a-matrix-for-your-jobs
+[5] GitHub Actions Matrix strategy: Basics, tutorial & best practices https://octopus.com/devops/github-actions/github-actions-matrix/
+[6] Using a matrix for your jobs - GitHub Enterprise Server 3.9 Docs https://docs.github.com/en/enterprise-server@3.9/actions/using-jobs/using-a-matrix-for-your-jobs
+[7] 上下文参考 - GitHub 文档 https://docs.github.com/zh/actions/writing-workflows/choosing-what-your-workflow-does/accessing-contextual-information-about-workflow-runs
+[8] Workflow syntax for GitHub Actions - Documentation GitHub https://docs.github.com/fr/actions/writing-workflows/workflow-syntax-for-github-actions?wt.mc_id=dapine
+[9] Running variations of jobs in a workflow - GitHub Enterprise Server 3.10 Docs https://docs.github.com/en/enterprise-server@3.10/actions/writing-workflows/choosing-what-your-workflow-does/running-variations-of-jobs-in-a-workflow
+[10] Contexts - GitHub Docs https://docs.github.com/en/enterprise-server@2.22/actions/learn-github-actions/contexts
+[11] Referência de contextos - Documentos do GitHub https://docs.github.com/pt/actions/reference/contexts-reference
+[12] Using a matrix for your jobs - GitHub Enterprise Server 3.7 Docs https://docs.github.com/en/enterprise-server@3.7/actions/using-jobs/using-a-matrix-for-your-jobs

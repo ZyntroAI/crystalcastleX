@@ -7,3 +7,32 @@ coverage/
 docs/
 .env.local
 .env.development
+# Dependencies (Linux is case-sensitive)
+node_modules
+**/node_modules
+
+# Build & test artifacts
+.next/cache
+.next/types
+coverage/
+playwright-report/
+test-results/
+dist/
+tmp/
+*.log
+
+# Local env files (manage real secrets in Vercel Project Env Vars)
+.env
+.env.*
+!.env.example
+
+# VCS & local editor metadata
+.git/
+.github/
+.vscode/
+.idea/
+.DS_Store
+
+# Tests & local docs (remove docs/ if your app/SSR reads it at runtime)
+tests/
+docs/

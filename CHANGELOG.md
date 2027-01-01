@@ -1,5 +1,9 @@
 ## [0.1.8](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.7...v0.1.8) (2027-01-01)
 
+## 2027-01-01 — PR #111: ci: add automated backend pytest workflow (@zyntromedia)
+- Merge commit: `fa04d40c3ba630011e5bd65329350c0c729f9f9a`
+
+
 ## [0.1.7](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.6...v0.1.7) (2027-01-01)
 
 ## [0.1.6](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.5...v0.1.6) (2027-01-01)

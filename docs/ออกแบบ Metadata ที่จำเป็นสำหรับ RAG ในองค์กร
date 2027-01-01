@@ -1,0 +1,237 @@
+ออกแบบ Metadata ที่จำเป็นสำหรับ RAG ในองค์กร
+
+Metadata สำหรับ RAG ในองค์กรควรมีอย่างน้อย **5 กลุ่มหลัก** ได้แก่ แหล่งที่มา โครงสร้างเนื้อหา สิทธิ์การเข้าถึง วงจรชีวิต และการจัดหมวดหมู่ธุรกิจ โดยทุก chunk ต้องถือ metadata ของตัวเอง ไม่ใช่พึ่ง metadata ระดับเอกสารเพียงอย่างเดียว[1][2]
+
+## หลักการออกแบบ
+
+ก่อนกำหนดฟิลด์ ควรยึดหลักเหล่านี้:
+
+- **Metadata เป็นส่วนหนึ่งของ retrieval contract** ไม่ใช่ของแถม เพราะใช้กรองสิทธิ์ ความสดใหม่ และขอบเขตธุรกิจในทุกคำค้น[3]
+- **แยก security ออกจาก ranking** ฟิลด์ด้านสิทธิ์ต้องใช้กรองแบบเข้มงวด ส่วนฟิลด์ด้านความเกี่ยวข้องใช้จัดอันดับ
+- **ใช้ controlled vocabulary** เช่น `status` ต้องเป็น `draft`, `active`, `deprecated`, `archived` เท่านั้น ไม่ปล่อยให้พิมพ์อิสระ
+- **คัดลอกสิทธิ์จากระบบต้นทาง** และทดสอบเทียบกับบัญชีผู้ใช้จริง เพราะการ tag ด้วยมือมักล้าสมัยเป็นอย่างแรก[4]
+- **เริ่มจาก 5–8 ฟิลด์ที่จำเป็น** แล้วเพิ่มตาม use case ไม่ต้องเก็บทุกอย่างตั้งแต่แรก[5]
+
+## กลุ่มที่ 1: แหล่งที่มาและ Provenance
+
+ใช้สำหรับ citation, ตรวจสอบย้อนกลับ และระบุเอกสารต้นฉบับ
+
+| ฟิลด์ | ชนิด | ตัวอย่าง | 用途 |
+|---|---|---|---|
+| `document_id` | string | `doc-2026-00142` | รหัสเอกสารถาวร |
+| `chunk_id` | string | `doc-2026-00142-c03` | รหัส chunk สำหรับอ้างอิง |
+| `parent_doc_id` | string | `doc-2026-00142` | เชื่อม chunk กับเอกสารแม่ |
+| `source_system` | enum | `sharepoint`, `confluence`, `s3` | ระบบต้นทาง |
+| `source_uri` | string | `https://...` | URL ที่เปิดดูได้ |
+| `source_revision` | string | `rev-18` | revision ของต้นทาง |
+| `content_hash` | string | `sha256:...` | ตรวจจับการเปลี่ยนแปลง |
+| `author` | string | `user@company.com` | ผู้เขียน |
+| `ingested_at` | datetime | `2026-12-01T10:00:00Z` | เวลาที่ ingest |
+| `extractor_version` | string | `parser-2.3.1` | เวอร์ชันของ pipeline |
+
+`content_hash` สำคัญมากเพราะช่วยตรวจว่า chunk ที่ index อยู่ตรงกับต้นฉบับปัจจุบันหรือไม่ และ `source_revision` ป้องกันการเขียนทับเวอร์ชันใหม่ด้วยข้อมูลเก่า[2][6]
+
+## กลุ่มที่ 2: โครงสร้างเนื้อหา
+
+ช่วยให้ Agent รู้ว่า chunk อยู่ในบริบทใด และช่วยจัดลำดับการอ่าน
+
+| ฟิลด์ | ชนิด | ตัวอย่าง |
+|---|---|---|
+| `title` | string | `นโยบายการคืนเงิน` |
+| `section_title` | string | `เงื่อนไขที่ใช้ได้` |
+| `section_path` | array | `["นโยบาย", "การคืนเงิน", "เงื่อนไข"]` |
+| `chunk_index` | integer | `3` |
+| `total_chunks` | integer | `12` |
+| `page_number` | integer | `4` |
+| `content_type` | enum | `paragraph`, `table`, `list`, `code` |
+| `language` | string | `th` |
+
+`section_path` หรือ breadcrumb ช่วยให้ Agent เข้าใจว่า chunk นี้อยู่ใต้หัวข้อใด และช่วยสร้าง citation ที่อ่านรู้เรื่อง เช่น "นโยบายการคืนเงิน > เงื่อนไขที่ใช้ได้"[7][8]
+
+## กลุ่มที่ 3: สิทธิ์และการเข้าถึง
+
+กลุ่มนี้ห้ามละเว้น และต้องมีทุก chunk
+
+| ฟิลด์ | ชนิด | ตัวอย่าง |
+|---|---|---|
+| `tenant_id` | string | `tenant-acme` |
+| `classification` | enum | `public`, `internal`, `confidential`, `restricted` |
+| `allowed_users` | array | `["u-102", "u-305"]` |
+| `allowed_groups` | array | `["grp-finance", "grp-hr"]` |
+| `allowed_roles` | array | `["support_agent"]` |
+| `denied_principals` | array | `["grp-contractor"]` |
+| `policy_reference` | string | `policy-acl-v4` |
+| `policy_revision` | string | `4.2` |
+
+หลักการทำงานคือ แปลงผู้ใช้เป็นชุด principal จากระบบ SSO แล้วกรอง chunk ที่ `allowed_groups` หรือ `allowed_roles` ตัดกับสิทธิ์ของผู้ใช้ ถ้าไม่มีข้อมูลสิทธิ์ ควรปฏิเสธการเข้าถึงเป็นค่าเริ่มต้น ไม่ใช่ปล่อยผ่าน[1][9]
+
+ควรแยก index ตาม tenant หรือ partition ข้อมูลเมื่อมีลูกค้าหลายราย เพื่อป้องกันการรั่วข้ามองค์กร[7]
+
+## กลุ่มที่ 4: วงจรชีวิตและความสดใหม่
+
+ใช้ตัดสินว่าเอกสารยังใช้ได้หรือควรถูกแทนที่
+
+| ฟิลด์ | ชนิด | ตัวอย่าง |
+|---|---|---|
+| `version` | string | `3.0` |
+| `status` | enum | `active` |
+| `effective_from` | date | `2026-01-01` |
+| `effective_until` | date | `2026-12-31` |
+| `last_modified_at` | datetime | `2026-09-01T08:00:00Z` |
+| `last_reviewed_at` | date | `2026-09-01` |
+| `review_by` | date | `2027-03-01` |
+| `superseded_by` | string | `doc-2027-00018` |
+| `retention_policy` | string | `retain-7-years` |
+| `deletion_status` | enum | `active`, `quarantined`, `deleted` |
+
+เมื่อเอกสารถูกยกเลิก ต้องมี `superseded_by` ชี้ไปยังฉบับใหม่ และต้องอัปเดต `status` ของ chunk เก่าให้เป็น `deprecated` ทันที เพื่อไม่ให้ Agent นำข้อมูลเก่าไปตอบ[2][6]
+
+## กลุ่มที่ 5: การจัดหมวดหมู่ธุรกิจ
+
+ช่วยให้ค้นแคบลงตามแผนก ผลิตภัณฑ์ ภูมิภาค และลูกค้า
+
+| ฟิลด์ | ชนิด | ตัวอย่าง |
+|---|---|---|
+| `department` | string | `customer_operations` |
+| `business_unit` | string | `retail` |
+| `product` | string | `payment_gateway` |
+| `region` | string | `TH`, `SEA` |
+| `audience` | enum | `customer`, `internal_staff`, `partner` |
+| `topic` | string | `refund` |
+| `tags` | array | `["refund", "payment"]` |
+| `regulatory_scope` | array | `["PDPA", "GDPR"]` |
+
+ฟิลด์เหล่านี้ควรมีเฉพาะเมื่อผู้ใช้ถามถึงมิติเหล่านั้นจริง การเพิ่มฟิลด์ที่ไม่ถูกใช้จะทำให้ schema ซับซ้อนและมีข้อมูล缺失 โดยไม่เพิ่มคุณภาพ retrieval[5]
+
+## ฟิลด์เสริมที่ควรมีในองค์กรขนาดใหญ่
+
+| ฟิลด์ | เหตุผล |
+|---|---|
+| `authority_level` | แยกเอกสารทางการจากร่างหรือความเห็น |
+| `owner` | ระบุผู้รับผิดชอบเนื้อหา |
+| `approved_by` | ตรวจสอบการอนุมัติ |
+| `data_origin_country` | ข้อกำหนดด้าน data residency |
+| `pii_present` | ควบคุมการส่งข้อมูลส่วนบุคคลออกไป |
+| `retention_expiry` | ลบอัตโนมัติตามนโยบาย |
+| `metadata_schema_version` | รองรับการเปลี่ยน schema ในอนาคต |
+| `embedding_model` | ตรวจสอบความเข้ากันได้เมื่อเปลี่ยนโมเดล |
+| `chunk_strategy` | เปรียบเทียบผลเมื่อเปลี่ยนวิธีแบ่ง |
+
+`metadata_schema_version` ช่วยให้ roll out ฟิลด์ใหม่ได้โดยไม่ทำให้ระบบเก่าพัง และ `embedding_model` จำเป็นเมื่อต้อง re-index เพราะเปลี่ยนโมเดล embedding[3]
+
+## ตัวอย่าง Schema รวม
+
+```json
+{
+  "metadata_schema_version": "2.1",
+
+  "document_id": "doc-2026-00142",
+  "chunk_id": "doc-2026-00142-c03",
+  "parent_doc_id": "doc-2026-00142",
+  "source_system": "confluence",
+  "source_uri": "https://wiki.example.com/refund-policy",
+  "source_revision": "rev-18",
+  "content_hash": "sha256:9f2c...",
+  "author": "ops@example.com",
+  "ingested_at": "2026-12-01T10:00:00Z",
+  "extractor_version": "parser-2.3.1",
+
+  "title": "นโยบายการคืนเงิน",
+  "section_title": "เงื่อนไขที่ใช้ได้",
+  "section_path": ["นโยบาย", "การคืนเงิน", "เงื่อนไข"],
+  "chunk_index": 3,
+  "page_number": 4,
+  "content_type": "paragraph",
+  "language": "th",
+
+  "tenant_id": "tenant-acme",
+  "classification": "internal",
+  "allowed_groups": ["grp-support", "grp-finance"],
+  "allowed_roles": ["support_agent", "finance_officer"],
+  "policy_reference": "policy-acl-v4",
+  "policy_revision": "4.2",
+
+  "version": "3.0",
+  "status": "active",
+  "effective_from": "2026-01-01",
+  "effective_until": "2026-12-31",
+  "last_modified_at": "2026-09-01T08:00:00Z",
+  "review_by": "2027-03-01",
+  "superseded_by": null,
+  "retention_policy": "retain-7-years",
+
+  "department": "customer_operations",
+  "business_unit": "retail",
+  "product": "payment_gateway",
+  "region": "TH",
+  "audience": "internal_staff",
+  "topic": "refund",
+  "tags": ["refund", "payment"],
+  "authority_level": "official",
+  "owner": "customer_operations",
+  "pii_present": false,
+
+  "embedding_model": "text-embedding-3-large",
+  "chunk_strategy": "recursive_structure_aware",
+  "chunk_size": 512,
+  "chunk_overlap": 64
+}
+```
+
+## กติกาการใช้ตอน Retrieval
+
+ลำดับการกรองที่ปลอดภัยควรเป็น:
+
+```text
+1. tenant_id = ผู้ใช้ปัจจุบัน
+2. status = active
+3. effective_from <= วันนี้
+4. effective_until >= วันนี้ หรือไม่มี
+5. allowed_groups/roles ตัดกับสิทธิ์ผู้ใช้
+6. language = ภาษาคำถาม
+7. department/product/region ตามขอบเขตที่อนุญาต
+8. hybrid search ภายในผลลัพธ์ที่กรองแล้ว
+9. rerank
+10. freshness check จาก last_modified_at
+```
+
+หากผลลัพธ์ว่าง ให้รายงานว่าไม่พบข้อมูลที่ผู้ใช้มีสิทธิ์เข้าถึง แทนการเดาหรือดึงเอกสารที่ไม่มีสิทธิ์[3]
+
+## ข้อผิดพลาดที่ควรหลีกเลี่ยง
+
+- เก็บสิทธิ์เฉพาะระดับเอกสาร ทำให้ chunk ที่แชร์ข้ามแผนกถูกกรองผิด
+- ใช้ boolean เดียว seperti `is_public` แทนรายการ principal ทำให้ควบคุมสิทธิ์ละเอียดไม่ได้
+- ไม่มี `status` และ `version` ทำให้เอกสารเก่าปนกับเอกสารใหม่
+- ปล่อยให้ผู้เขียนกรอก metadata เองโดยไม่มี validation ทำให้ค่าไม่สม่ำเสมอ
+- ใส่ข้อมูลอ่อนไหว เช่น ชื่อลูกค้า หรือเลขบัตร ลงใน metadata โดยไม่จำเป็น
+- ไม่มี `content_hash` ทำให้ตรวจไม่ได้ว่า index ล้าสมัย
+- ใช้ metadata ในการจัดอันดับปนกับใช้กรองสิทธิ์ ทำให้ผลลัพธ์อาจหลุดขอบเขต
+
+## ลำดับการเริ่มต้นในองค์กร
+
+1. กำหนด taxonomy และ controlled vocabulary สำหรับ `status`, `classification`, `department`, `content_type`
+2. เริ่มจาก 8 ฟิลด์หลัก: `document_id`, `chunk_id`, `source_uri`, `owner`, `classification`, `allowed_groups`, `version`, `effective_from`
+3. เชื่อมสิทธิ์จากระบบต้นทางหรือ SSO โดยอัตโนมัติ
+4. เพิ่ม validation ตอน ingestion และปฏิเสธเอกสารที่ขาดฟิลด์บังคับ
+5. ทดสอบการกรองด้วยบัญชีผู้ใช้จริงหลายบทบาท
+6. เพิ่มฟิลด์ด้านธุรกิจและ semantic metadata ตาม use case
+7. วัดคุณภาพ metadata เป็นระยะ เช่น อัตรา missing, ค่าผิดรูป และสัดส่วนเอกสารหมดอายุที่ยังถูก retrieve
+
+แนวทางนี้ทำให้ metadata ไม่ใช่แค่ป้ายกำกับ แต่เป็นกลไกควบคุมความถูกต้อง ความปลอดภัย และการตรวจสอบย้อนกลับของทั้งระบบ RAG.
+
+การอ้างอิง:
+[1] Retrieval-Augmented Generation (RAG) Security Cheat Sheet¶ https://cheatsheetseries.owasp.org/cheatsheets/RAG_Security_Cheat_Sheet.html
+[2] 8–12 Week Playbook for Engineers: RAG Governance with MLflow https://mlflow.org/articles/rag-governance/
+[3] Metadata-Aware Retrieval in Enterprise RAG: Architecture, Security, Filtering, and Production Best Practices - Enterprise AI Engineering Handbook https://enterpriseai.handbook.mihirkjha.com/05-advanced-retrieval-augmented-generation/02-enterprise-retrieval-engineering/12-metadata-aware-retrieval/
+[4] Enterprise RAG Knowledge Architecture: 7 Components That Keep Retrieval Accurate https://www.monterail.com/blog/enterprise-rag-knowledge-architecture
+[5] Metadata for RAG: How rich metadata improves retrieval accuracy | Deasy Labs https://www.deasylabs.com/post/metadata-for-rag
+[6] A Metadata Schema for Enterprise RAG: Dates, Access Control, Status and Lineage https://verelsystems.com/en/blog/metadata-schema-rag-deployment
+[7] Retrieval-Augmented Generation (RAG) Best Practices for Enterprise AI: Chunking, Embeddings, Reranking, and Hybrid Search Optimization https://www.stackai.com/insights/retrieval-augmented-generation-(rag)-best-practices-for-enterprise-ai-chunking-embeddings-reranking-and-hybrid-search-optimization
+[8] Build an unstructured data pipeline for RAG | Databricks on AWS https://docs.databricks.com/aws/en/agents/tutorials/ai-cookbook/quality-data-pipeline-rag
+[9] Enterprise RAG · AI for Data | Data Vidhya https://datavidhya.com/learn/ai-for-data-engineering/ai-de-system-design/design-enterprise-rag-system/
+[10] Vector Databases for Enterprise RAG: Selection Criteria, Schema Design, and Retrieval Quality https://www.bles-software.com/llm-production-playbooks/vector-databases-for-enterprise-rag-selection-criteria-schema-design-and-retrieval-quality/
+[11] Enterprise Data, Embeddings and RAG https://governance.binom.net/playbooks/ai-rag
+[12] AI Data Governance: 6 Pillars for Training, RAG and Agents https://kanerika.com/blogs/ai-data-governance/
+[13] RAG Pipeline Best Practices for Enterprise Systems https://mta-sts.unstructured.io/insights/rag-pipeline-best-practices-enterprise
+[14] Your RAG Pipeline Is a Data Boundary, Not Just a Search Feature https://digitalthoughtdisruption.com/2026/09/10/enterprise-rag-security-data-boundaries/
+[15] How to Build Trustworthy Enterprise RAG Systems https://www.invisom.com/insights/trustworthy-enterprise-rag-systems/

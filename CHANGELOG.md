@@ -1,5 +1,9 @@
 ## [0.1.24](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.23...v0.1.24) (2027-01-01)
 
+## 2027-01-01 — PR #122: ci: redesign docs‑validate workflow with paths, concurrency and incre… (@zyntromedia)
+- Merge commit: `a5a520975a7c6f2fc15cdbf69d16916582b0fb79`
+
+
 ## [0.1.23](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.22...v0.1.23) (2027-01-01)
 
 ## [0.1.22](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.21...v0.1.22) (2027-01-01)

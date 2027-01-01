@@ -1,0 +1,74 @@
+Push this image to GitHub Packages in the workflow
+
+The workflow now publishes the tested image to GitHub Container Registry (GHCR) after the smoke tests pass. Pushes are skipped on pull requests, so forks and PRs can still build and test without needing write access.
+
+## Added to the Docker Job
+
+```yaml
+    permissions:
+      contents: read
+      packages: write
+```
+
+```yaml
+      - name: Compute lowercase image name
+        run: |
+          echo "IMAGE_NAME=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+```
+
+```yaml
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image to GitHub Packages
+        if: github.event_name != 'pull_request'
+        run: |
+          docker push "$IMAGE_NAME:${GITHUB_SHA}"
+          docker push "$IMAGE_NAME:latest"
+```
+
+The image is built and tagged before the smoke test, but pushed only after health, routing, cache, and 404 checks succeed.
+
+## Published Tags
+
+- `ghcr.io/<owner>/<repo>:<commit-sha>` — immutable, traceable to the exact commit
+- `ghcr.io/<owner>/<repo>:latest` — updated on every successful push to `main`
+
+Pull it with:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:latest
+```
+
+## Required Settings
+
+- The job declares `contents: read` and `packages: write`, which lets `GITHUB_TOKEN` publish packages for the repository.[1]
+- Login uses `docker/login-action@v4` with the registry set to `ghcr.io` and `GITHUB_TOKEN` as the password.[2]
+- The image name is lowercased with `${GITHUB_REPOSITORY,,}` because container registry paths must be lowercase.
+- If a package with the same name already exists in the namespace but is not connected to this repository, `GITHUB_TOKEN` cannot push to it; connect the package to the repo or remove the existing package first.[3]
+
+The image is published as a private package by default. To make it publicly pullable, change the package visibility under the repository's Packages settings.
+
+The updated workflow is saved as `ci.yml`, ready to replace `.github/workflows/ci.yml`.
+
+การอ้างอิง:
+[1] Publishing and installing a package with GitHub Actions https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions
+[2] GitHub - docker/login-action: GitHub Action to login against a Docker registry https://github.com/docker/login-action
+[3] Working with the Container registry - GitHub Docs https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+[4] Publishing Docker images - GitHub Docs https://docs.github.com/en/actions/tutorials/publish-packages/publish-docker-images
+[5] Workflow syntax for GitHub Actions https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+[6] Публикация и установка пакета с помощью GitHub Actions https://docs.github.com/ru/enterprise-server@3.15/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions
+[7] Copy image between registries with GitHub Actions https://docs.docker.com/build/ci/github-actions/copy-image-registries/
+[8] Container registry configuration | Aspire https://aspire.dev/app-host/container-registry/
+[9] Tutorial: Building Docker Images Using GitHub Actions https://feelpp.github.io/course-project/course-project/containers/docker/hands-on/06-githubactions.html
+[10] GitHub Action Docker Compose deployments via SSH https://docs.servicestack.net/ssh-docker-compose-deploment
+[11] Push to multiple registries with GitHub Actions https://docs.docker.com/build/ci/github-actions/push-multi-registries/
+[12] Publishing and installing a package with GitHub Actions https://docs.github.com/api/article/body?pathname=/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions
+[13] Publishing Docker images https://docs.github.com/api/article?pathname=/en/actions/tutorials/publish-packages/publish-docker-images
+[14] docker/login-action - Forgejo: Beyond coding. We forge. https://code.forgejo.org/docker/login-action
+[15] login-action/README.md at master · docker/login-action https://github.com/docker/login-action/blob/master/README.md

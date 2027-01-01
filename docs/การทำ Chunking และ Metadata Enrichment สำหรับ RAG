@@ -1,0 +1,245 @@
+การทำ Chunking และ Metadata Enrichment สำหรับ RAG
+
+การทำ Chunking และ Metadata Enrichment ที่ดีสำหรับ RAG คือการแบ่งเอกสารตาม **ขอบเขตความหมายและโครงสร้างจริง** แล้วเติมข้อมูลที่ช่วยให้ระบบกรอง จัดอันดับ ตรวจความสดใหม่ และอ้างอิงแหล่งที่มาได้ในทุก chunk ไม่ใช่การตัดตามจำนวนตัวอักษรเพียงอย่างเดียว[1]
+
+## เลือกวิธี Chunking ให้ตรงกับเนื้อหา
+
+| วิธี | หลักการ | เหมาะกับ | ข้อควรระวัง |
+|---|---|---|---|
+| Fixed-size | ตัดตามจำนวน token พร้อม overlap | เอกสารไม่มีโครงสร้าง, prototype | อาจตัดกลางประโยคหรือกลางหัวข้อ |
+| Recursive | ตัดตามลำดับชั้น หัวข้อ → ย่อหน้า → ประโยค → คำ | เอกสารทั่วไป, ยังไม่รู้ลักษณะ corpus | เป็นค่าตั้งต้นที่สมดุลที่สุด |
+| Semantic | ใช้ embedding หาจุดที่ความหมายเปลี่ยน | เอกสารบรรยายที่ไม่มีหัวข้อชัด | ต้นทุนสูงและต้อง tune threshold |
+| Structure-aware | หัวข้อ ตาราง ลิสต์ โค้ด เป็นหน่วยเดียว | Markdown, คู่มือ, เอกสารเทคนิค | ต้องมี parser ที่เข้าใจรูปแบบ |
+| Hierarchical | สร้างหลายระดับ ทั้ง section และ paragraph | เอกสารยาว ต้อง multi-hop | ซับซ้อนเรื่อง indexing และ retrieval |
+| Parent-child | ค้นด้วย chunk เล็ก แต่ส่ง context ระดับ parent | FAQ, คู่มือที่ต้องการบริบทกว้าง | ต้องออกแบบความสัมพันธ์ parent-child |
+
+งานวิจัยเปรียบเทียบพบว่า **semantic chunking ร่วมกับ reranking** ให้ผลดีที่สุดในการลด hallucination โดยลดลงประมาณ 60.6% เมื่อเทียบกับ fixed-size แบบไม่ rerank แต่ **recursive chunking** ให้ความสมดุลระหว่างต้นทุนและความแม่นยำได้ดีกว่า จึงเป็นค่าตั้งต้นที่ปลอดภัยเมื่อยังไม่รู้ลักษณะเอกสาร[2][3]
+
+## ลำดับการแบ่งที่แนะนำ
+
+```text
+Document
+  ↓
+แยกตามหัวข้อ (H1/H2/H3)
+  ↓
+แยกตามย่อหน้า
+  ↓
+ถ้ายังใหญ่เกิน → แยกตามประโยค
+  ↓
+ถ้ายังใหญ่เกิน → fixed-size พร้อม overlap
+  ↓
+รวม chunk ที่สั้นเกินไปเข้ากับเพื่อนบ้าน
+```
+
+หลักปฏิบัติที่สำคัญ:
+
+- **หนึ่ง chunk ควรมีหนึ่งแนวคิดหลัก** ที่อ่านแยกแล้วเข้าใจได้
+- รักษาตาราง ลิสต์ และบล็อกโค้ดให้อยู่เป็นหน่วยเดียว พร้อมหัวตารางหรือข้อความนำ
+- หลีกเลี่ยงการแยกประโยคที่ต้องอ่านคู่กัน เช่น เงื่อนไขกับข้อยกเว้น
+- ใช้ overlap ประมาณ 10–20% หรือ 50–100 tokens เพื่อรักษาความต่อเนื่อง
+- ตั้งเพดานขนาดสูงสุดเพื่อไม่ให้ chunk ใหญ่กิน context window
+- หลีกเลี่ยง chunk ซ้ำหรือใกล้เคียงกันมาก เพราะทำให้ retriever เลือกข้อมูลซ้ำแทนข้อมูลใหม่[4]
+
+ค่าเริ่มต้นที่ใช้ทดลองได้:
+
+```yaml
+chunk_size: 512 tokens
+chunk_overlap: 50-80 tokens
+min_chunk_size: 50 tokens
+max_chunk_size: 1200 tokens
+strategy: recursive_structure_aware
+```
+
+จากนั้นปรับด้วยชุดคำถามจริง เพราะขนาดที่เหมาะกับคำถามข้อเท็จจริงสั้น ๆ ต่างจากคำถามที่ต้องอธิบายหลายขั้นตอน[5]
+
+## Metadata Enrichment คืออะไร
+
+Metadata Enrichment คือการเพิ่มข้อมูลที่ **ไม่ได้อยู่ในเนื้อหาโดยตรง** แต่ช่วยให้ระบบค้นคืนและตัดสินใจได้ดีขึ้น แบ่งได้เป็น 3 กลุ่ม:
+
+### 1. Provenance metadata
+
+ข้อมูลที่มาของ chunk ใช้สำหรับ citation และตรวจสอบย้อนกลับ:
+
+```json
+{
+  "document_id": "refund-policy-v3",
+  "source_url": "https://kb.example.com/refund-policy",
+  "source_type": "policy",
+  "section_title": "เงื่อนไขที่ใช้ได้",
+  "page_number": 4,
+  "chunk_index": 2,
+  "parent_chunk_id": "refund-policy-v3-sec-02"
+}
+```
+
+### 2. Governance metadata
+
+ข้อมูลสำหรับควบคุมสิทธิ์ ความสดใหม่ และสถานะเอกสาร:
+
+```json
+{
+  "owner": "customer_operations",
+  "department": "support",
+  "access_level": "internal",
+  "classification": "confidential",
+  "version": "3.0",
+  "status": "active",
+  "effective_date": "2026-01-01",
+  "last_modified_at": "2026-09-01",
+  "review_by": "2026-12-01",
+  "authority_level": "official"
+}
+```
+
+### 3. Semantic metadata
+
+ข้อมูลที่ช่วยเพิ่มความสามารถในการค้นหาและจัดอันดับ:
+
+```json
+{
+  "title": "วิธีขอคืนเงิน",
+  "summary": "ขั้นตอนและเงื่อนไขการคืนเงินสำหรับคำสั่งซื้อออนไลน์",
+  "keywords": ["คืนเงิน", "refund", "คืนสินค้า"],
+  "entities": ["คำสั่งซื้อ", "การชำระเงิน", "ฝ่ายการเงิน"],
+  "questions_answered": [
+    "ขอคืนเงินได้ภายในกี่วัน",
+    "ต้องใช้หลักฐานอะไรบ้าง"
+  ],
+  "topic": "customer_support",
+  "subtopic": "refund",
+  "language": "th"
+}
+```
+
+metadata ควรเป็นค่าสั้นและมีชนิดข้อมูลสม่ำเสมอ เช่น string, number, boolean, date หลีกเลี่ยงการใส่ข้อความยาวใน metadata เพราะทำให้การกรองช้าและสิ้นเปลืองพื้นที่ 
+
+## เทคนิค Enrichment ที่ได้ผล
+
+### Contextual chunk enrichment
+
+เติมบริบทของเอกสารลงใน chunk ก่อน embedding เช่น:
+
+```text
+[เอกสาร: นโยบายการคืนเงิน v3.0 | หัวข้อ: เงื่อนไขที่ใช้ได้]
+
+ลูกค้าสามารถขอคืนเงินได้ภายใน 14 วันนับจากวันที่ได้รับสินค้า...
+```
+
+วิธีนี้ช่วยให้ chunk ที่ถูกตัดออกมาจากบริบทเดิมยังคงค้นหาและตีความได้ถูกต้อง
+
+### LLM-generated metadata
+
+ใช้ LLM สร้าง metadata แบบมี schema คงที่ เช่น title, summary, keywords, entities และคำถามที่ chunk นี้ตอบได้ งานวิจัยพบว่าการใช้ LLM สร้าง metadata ช่วยเพิ่มประสิทธิภาพ retrieval โดยเฉพาะกับเอกสารที่ไม่มีโครงสร้างชัดเจน[3]
+
+ควรทำแบบ batch และกำหนด JSON schema ตรวจสอบผลลัพธ์ทุกครั้ง เพื่อป้องกัน metadata ผิดหรือรูปแบบไม่ตรงกัน
+
+### Hypothetical questions
+
+สร้างคำถามที่ chunk นี้สามารถตอบได้ แล้ว index ทั้งเนื้อหาและคำถาม:
+
+```json
+{
+  "questions_answered": [
+    "ลูกค้าขอคืนเงินได้ภายในกี่วัน",
+    "เงื่อนไขการคืนเงินมีอะไรบ้าง"
+  ]
+}
+```
+
+วิธีนี้ช่วยให้คำถามของผู้ใช้ที่ใช้ถ้อยคำต่างจากเอกสารยังค้นเจอ chunk ที่เกี่ยวข้อง
+
+### Rolling context
+
+สำหรับเอกสารยาว ให้ส่ง contexto ของหัวข้อก่อนหน้าไปด้วยเมื่อสร้าง metadata ของ chunk ถัดไป เพื่อให้สรุปและ keywords มีความต่อเนื่อง ไม่หลุดจากหัวข้อใหญ่[6]
+
+## ตัวอย่าง Pipeline
+
+```python
+def enrich_chunk(chunk, document, section, llm):
+    prompt = f"""
+    สรุปข้อมูลต่อไปนี้เป็น JSON ตาม schema:
+    - title: ชื่อหัวข้อสั้น ๆ
+    - summary: สรุป 1-2 ประโยค
+    - keywords: 3-8 คำสำคัญ
+    - entities: ชื่อเฉพาะที่ปรากฏ
+    - questions_answered: 2-5 คำถามที่เนื้อหานี้ตอบได้
+
+    เอกสาร: {document.title}
+    หัวข้อ: {section.title}
+    เนื้อหา:
+    {chunk.text}
+    """
+
+    semantic = llm.generate_json(prompt)
+
+    return {
+        **semantic,
+        "document_id": document.id,
+        "source_url": document.url,
+        "section_title": section.title,
+        "chunk_index": chunk.index,
+        "parent_chunk_id": section.chunk_id,
+        "version": document.version,
+        "status": document.status,
+        "access_level": document.access_level,
+        "last_modified_at": document.modified_at,
+        "language": document.language,
+    }
+```
+
+ควรเก็บ `chunk_strategy`, `chunk_size`, `chunk_overlap` และ `embedding_model` ไว้ใน metadata ด้วย เพื่อให้ Traceback ได้ว่า chunk นี้สร้างจาก config ใด และเปรียบเทียบผลได้เมื่อเปลี่ยนวิธีแบ่ง[7]
+
+## การใช้ Metadata ตอน Retrieval
+
+Metadata มีประโยชน์เมื่อถูกใช้จริงใน retrieval:
+
+```text
+1. กรอง status = active
+2. กรอง access_level ตามสิทธิ์ผู้ใช้
+3. กรอง language = th
+4. กรอง effective_date <= วันนี้
+5. ค้นด้วย keyword + vector ภายในผลลัพธ์ที่กรองแล้ว
+6. rerank
+7. ตรวจสอบว่า last_modified_at ไม่เก่าเกินกำหนด
+```
+
+การกรองสิทธิ์ควรทำที่ชั้น retrieval หรือระบบต้นทาง ไม่ควรพึ่ง prompt ของ LLM เพราะเสี่ยงต่อการรั่วข้อมูล 
+
+## ข้อผิดพลาดที่พบบ่อย
+
+- ตัด chunk ตามจำนวนตัวอักษรโดยไม่สนใจหัวข้อและย่อหน้า ทำให้ได้เนื้อหาที่ขาดบริบท
+- ใส่ metadata น้อยเกินไป จนตรวจสอบที่มาและความสดใหม่ไม่ได้
+- ใส่ข้อความยาว ๆ ลง metadata ทำให้ค้นช้า
+- สร้าง metadata ด้วย LLM โดยไม่มี schema และไม่ตรวจสอบผลลัพธ์
+- ไม่มี `version` และ `status` ทำให้เอกสารเก่าปนกับเอกสารใหม่
+- ทำ embedding ใหม่ทั้งฐานทุกครั้งที่เอกสารเปลี่ยน แทนที่จะ ingest เฉพาะเอกสารที่เปลี่ยนแปลง
+- ไม่มีชุดทดสอบ ทำให้ไม่รู้ว่าการเปลี่ยน chunk size หรือ metadata schema ดีขึ้นหรือแย่ลงจริง
+
+## ลำดับที่แนะนำให้เริ่ม
+
+1. เริ่มจาก recursive chunking ตามหัวข้อและย่อหน้า
+2. เติม provenance และ governance metadata ให้ครบทุก chunk
+3. เพิ่ม semantic metadata ด้วย LLM แบบ batch
+4. ใช้ hybrid retrieval พร้อม metadata filtering
+5. เพิ่ม reranker
+6. วัดผลด้วยชุดคำถามจริง แยกวัด retrieval และ answer
+7. ถ้าคำถามต้องใช้ข้อมูลหลายส่วนเชื่อมกัน จึงค่อยเพิ่ม hierarchical หรือ parent-child chunking
+
+แนวทางนี้ทำให้ได้ระบบที่ตรวจสอบได้ ปรับปรุงได้ และขยายได้ โดยไม่ต้องเริ่มจากสถาปัตยกรรมที่ซับซ้อนเกินความจำเป็น.
+
+การอ้างอิง:
+[1] Develop a RAG Solution on Azure - Chunk Enrichment Phase - Azure Architecture Center https://learn.microsoft.com/en-us/azure/architecture/ai-ml/guide/rag/rag-enrichment-phase
+[2] Chunking and Retrieval Strategies for Reducing Hallucination in Domain-Specific Retrieval-Augmented Generation Pipelines https://dl.acm.org/doi/10.1145/3859174.3859178
+[3] A Systematic Framework for Enterprise Knowledge Retrieval: Leveraging LLM-Generated Metadata to Enhance RAG Systems Thanks: Accepted to: 2026 IEEE Conference on Artificial Intelligence (CAI). © 2026 IEEE. Personal use of this material is permitted. Permission from IEEE must be obtained for all other uses, in any current or future media, including reprinting/republishing this material for advertisi https://arxiv.org/html/2512.05411
+[4] 13 RAG chunking strategies for better retrieval https://www.meilisearch.com/blog/rag-chunking-strategies
+[5] Text Chunking Strategies for Retrieval-Augmented Generation: A Survey https://ieeexplore.ieee.org/document/11731534
+[6] MDKeyChunker: Single-Call LLM Enrichment with Rolling Keys and Key-Based Restructuring for High-Accuracy RAG https://arxiv.org/html/2603.23533v1
+[7] Chunking Strategies for RAG - Complete Guide | DataAIHub https://www.dataaihub.co/learn/chunking-strategies
+[8] HiChunk: Evaluating and Enhancing Retrieval Augmented Generation with Hierarchical Chunking https://aclanthology.org/2026.acl-long.1372.pdf
+[9] Query-Adaptive Semantic Chunking for Retrieval-Augmented Generation: A Dynamic Strategy with Contextual Window Expansion https://arxiv.org/pdf/2605.22834.pdf
+[10] Metadata-Driven Retrieval-Augmented Generation for Financial Question Answering https://arxiv.org/html/2510.24402
+[11] HiChunk: Evaluating and Enhancing Retrieval-Augmented Generation with Hierarchical Chunking https://arxiv.org/html/2509.11552
+[12] Synergistic multi-stage processing for enhanced context relevance in RAG architecture https://link.springer.com/article/10.1007/s10791-026-10319-2
+[13] Chunking Methods on Retrieval-Augmented Generation – Effectiveness Evaluation Against Computational Cost and Limitations https://arxiv.org/html/2606.00881
+[14] Build an unstructured data pipeline for RAG https://docs.databricks.com/gcp/en/agents/tutorials/ai-cookbook/quality-data-pipeline-rag
+[15] Enhancing Retrieval Augmented Generation with Hierarchical Text Segmentation Chunking https://arxiv.org/html/2507.09935v1

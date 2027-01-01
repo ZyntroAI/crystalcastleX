@@ -1,0 +1,162 @@
+name: Mistral Agent Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Prompt sent to the Mistral agent"
+        type: string
+        default: "Hello from GitHub Actions! Reply concisely."
+      models:
+        description: "Comma-separated fallback model list"
+        type: string
+        default: "mistral-small-latest,open-mistral-nemo,ministral-8b-latest"
+
+concurrency:
+  group: mistral-agent-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  run-agent:
+    name: Run Mistral Agent (Fallback)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate MISTRAL_API_KEY secret
+        env:
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${MISTRAL_API_KEY}" ]; then
+            echo "::error::MISTRAL_API_KEY is missing or empty."
+            exit 1
+          fi
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Mistral SDK
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip
+          python3 -m pip install --no-cache-dir "mistralai>=1.0.0"
+
+      - name: Run Mistral Agent with Fallback
+        id: agent
+        env:
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+          AGENT_PROMPT: ${{ inputs.prompt }}
+          MISTRAL_MODELS: ${{ inputs.models }}
+          REPORT_PATH: ${{ runner.temp }}/mistral-response.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+          import sys
+          import time
+
+          from mistralai import Mistral
+
+          api_key = os.environ["MISTRAL_API_KEY"]
+          prompt = os.environ.get("AGENT_PROMPT", "Hello from GitHub Actions!")
+          raw_models = os.environ.get(
+              "MISTRAL_MODELS",
+              "mistral-small-latest,open-mistral-nemo,ministral-8b-latest",
+          )
+          models = [m.strip() for m in raw_models.split(",") if m.strip()]
+          report_path = pathlib.Path(os.environ["REPORT_PATH"])
+
+          fallback_markers = (
+              "429",
+              "rate limit",
+              "quota",
+              "capacity",
+              "503",
+              "502",
+              "overloaded",
+              "model_not_found",
+              "not found",
+          )
+
+          client = Mistral(api_key=api_key)
+          last_error: Exception | None = None
+
+          for idx, model in enumerate(models):
+              try:
+                  print(f"[INFO] Trying model ({idx + 1}/{len(models)}): {model}")
+                  res = client.chat.complete(
+                      model=model,
+                      messages=[{"role": "user", "content": prompt}],
+                  )
+
+                  content = ""
+                  if getattr(res, "choices", None):
+                      msg = res.choices[0].message
+                      content = getattr(msg, "content", "") or ""
+
+                  payload = {
+                      "model_used": model,
+                      "id": getattr(res, "id", None),
+                      "content": content,
+                  }
+                  report_path.write_text(
+                      json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+                      encoding="utf-8",
+                  )
+
+                  print(f"[OK] Succeeded with model: {model}")
+                  print(content)
+
+                  gh_out = os.environ.get("GITHUB_OUTPUT")
+                  if gh_out:
+                      with open(gh_out, "a", encoding="utf-8") as f:
+                          f.write(f"model_used={model}\n")
+
+                  summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+                  if summary_path:
+                      with open(summary_path, "a", encoding="utf-8") as f:
+                          f.write("### Mistral Agent Result\n\n")
+                          f.write(f"- Model used: `{model}`\n")
+                          f.write(f"- Response ID: `{payload['id']}`\n\n")
+                          f.write("```text\n" + content[:2000] + "\n```\n")
+
+                  sys.exit(0)
+              except Exception as exc:
+                  last_error = exc
+                  err_text = str(exc).lower()
+                  is_fallback = any(marker in err_text for marker in fallback_markers)
+                  if is_fallback and idx < len(models) - 1:
+                      print(f"::warning::Fallback from {model} due to: {exc}")
+                      time.sleep(2)
+                      continue
+                  print(f"::error::Model {model} failed: {exc}")
+                  raise
+
+          if last_error is not None:
+              raise last_error
+          PY
+
+      - name: Upload agent response artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mistral-agent-response
+          path: ${{ runner.temp }}/mistral-response.json
+          if-no-files-found: ignore
+          retention-days: 7

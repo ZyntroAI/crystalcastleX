@@ -1,0 +1,273 @@
+How to set environment variables across jobs
+
+Define shared values with `env` at the workflow, job, or step level. Workflow-level variables are available to every job, job-level variables to every step in that job, and step-level variables only to that step.[1]
+
+## Workflow-Level Variables
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '24'
+  CI: 'true'
+  VITE_API_URL: 'https://api.example.com'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - run: npm ci
+      - run: npm run check
+```
+
+Both jobs in the workflow see `NODE_VERSION`, `CI`, and `VITE_API_URL`.
+
+## Job-Level Variables
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: production
+      VITE_API_URL: https://api.example.com
+
+    steps:
+      - run: npm run build
+```
+
+Every step in `build` gets these values, but other jobs don't.
+
+## Step-Level Variables
+
+```yaml
+    steps:
+      - name: Run integration tests
+        env:
+          DATABASE_URL: postgres://localhost:5432/test
+          LOG_LEVEL: debug
+        run: npm run test:integration
+```
+
+These apply only to that step.
+
+## Precedence
+
+When the same name appears at multiple levels, the most specific wins:
+
+1. Step-level
+2. Job-level
+3. Workflow-level
+
+```yaml
+env:
+  LOG_LEVEL: info
+
+jobs:
+  test:
+    env:
+      LOG_LEVEL: warn
+    steps:
+      - run: echo "$LOG_LEVEL"   # warn
+      - run: echo "$LOG_LEVEL"   # debug
+        env:
+          LOG_LEVEL: debug
+```
+
+## Use in Shell Commands
+
+Inside `run`, read variables as normal shell variables:
+
+```yaml
+      - run: npm run build -- --mode "$BUILD_MODE"
+        env:
+          BUILD_MODE: production
+```
+
+Use `${{ env.NAME }}` in workflow expressions and action inputs:
+
+```yaml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+```
+
+Don't use `${{ env.NAME }}` inside a shell script that sets the variable at runtime; the expression is evaluated before the step runs.
+
+## Set a Variable at Runtime
+
+Use `GITHUB_ENV` to make a value available to later steps in the same job:[2]
+
+```yaml
+      - name: Set build metadata
+        run: |
+          echo "BUILD_VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+          echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+
+      - name: Use build metadata
+        run: echo "Building $BUILD_VERSION from $SHORT_SHA"
+```
+
+The step that writes the value cannot read it in the same step. Later steps can.
+
+## Share a Value Across Jobs
+
+`GITHUB_ENV` only affects the current job. To pass a value to another job, use job outputs:[3]
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+
+    steps:
+      - id: meta
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION: ${{ needs.build.outputs.version }}
+
+    steps:
+      - run: echo "Deploying $APP_VERSION"
+```
+
+The downstream job maps the output into an environment variable with `env`.
+
+## Repository and Environment Variables
+
+For values managed in GitHub settings rather than the workflow file, use the `vars` context:
+
+```yaml
+      - run: ./deploy.sh
+        env:
+          API_URL: ${{ vars.API_URL }}
+```
+
+Repository variables are available to all jobs. Environment variables are only available when the job references that environment:
+
+```yaml
+    environment: production
+    env:
+      API_URL: ${{ vars.API_URL }}
+```
+
+If an environment variable and a repository variable share a name, the environment value wins.
+
+## Secrets Are Separate
+
+Never put secrets in `env` at the workflow level:
+
+```yaml
+env:
+  API_KEY: ${{ secrets.API_KEY }}   # avoid
+```
+
+Prefer scoping secrets to the step that needs them:
+
+```yaml
+      - run: ./deploy.sh
+        env:
+          API_KEY: ${{ secrets.API_KEY }}
+```
+
+Secrets are masked in logs, but broad scoping increases the chance of exposure through a compromised action or script.
+
+## Vite Variables
+
+Vite exposes variables prefixed with `VITE_` to client code at build time:
+
+```yaml
+env:
+  VITE_API_URL: https://api.example.com
+```
+
+That value is embedded in the JavaScript bundle. It is public, so never use a `VITE_` variable for an API key, token, or password. Runtime secrets belong on a backend or in a server-side proxy.
+
+## Complete Example
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  NODE_VERSION: '24'
+  CI: 'true'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      NODE_ENV: production
+      VITE_API_URL: ${{ vars.VITE_API_URL }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      DEPLOY_ENV: production
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - run: ./deploy.sh
+        env:
+          API_TOKEN: ${{ secrets.API_TOKEN }}
+```
+
+Workflow-level values cover shared configuration, job-level values set the context for a stage, and step-level values keep credentials and one-off settings tightly scoped.
+
+การอ้างอิง:
+[1] Store information in variables - GitHub Docs https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables?adobe_mc=MCMID=75100676860616526616487674078326858807%7CMCORGID=A8833BC75245AF9E0A490D4D%2540AdobeOrg%7CTS=1771977600
+[2] Workflow commands for GitHub Actions https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands
+[3] Passing information between jobs https://docs.github.com/api/article?pathname=/en/actions/how-tos/write-workflows/choose-what-workflows-do/pass-job-outputs
+[4] Contexts reference - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/contexts
+[5] Variables reference - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/variables
+[6] Store information in variables https://docs.github.com/api/article/body?pathname=/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables
+[7] Environment variables - GitHub Docs https://docs.github.com/en/enterprise-server@2.22/actions/learn-github-actions/environment-variables
+[8] Examine Environment Variables - Training | Microsoft Learn https://learn.microsoft.com/en-us/training/modules/learn-continuous-integration-github-actions/3-examine-environment-variables
+[9] Workflow commands for GitHub Actions https://docs-internal.github.com/en/actions/reference/workflows-and-actions/workflow-commands
+[10] Store information in variables - GitHub Docs https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/store-information-in-variables?adobe_mc=MCMID=05000074078326858809221287686061652661%7CMCORGID=A8833BC75245AF9E0A490D4D%2540AdobeOrg%7CTS=1722384000
+[11] Environment variables - GitHub Docs https://docs.github.com/en/enterprise-server@3.0/actions/learn-github-actions/environment-variables
+[12] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/enterprise-cloud@latest/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables
+[13] Contexts reference https://docs.github.com/api/article/body?pathname=/en/enterprise-server@3.19/actions/reference/workflows-and-actions/contexts
+[14] Contexts reference https://docs.github.com/api/article?pathname=/en/enterprise-cloud@latest/actions/reference/workflows-and-actions/contexts

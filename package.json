@@ -1,3 +1,35 @@
 {
-  "version": "0.1.27"
+  "name": "@crystalcastlex/package-name",
+  "version": "0.1.0",
+  "private": true,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "import": "./dist/index.mjs",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "require": "./dist/*.js",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build:types": "tsc -p tsconfig.build.json --emitDeclarationOnly --declaration --declarationMap",
+    "build:bundle": "webpack --mode production",
+    "build": "npm run typecheck && npm run build:bundle && npm run build:types",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "devDependencies": {
+    "swc-loader": "^0.2.6",
+    "typescript": "^5.7.0",
+    "webpack": "^5.97.0"
+  }
 }

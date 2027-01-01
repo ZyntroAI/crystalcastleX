@@ -1,16 +1,18 @@
 # =========================================================================
-# CrystalCastle - Official .dockerignore Template (2026)
+# CrystalCastle - Hardened .dockerignore (Monorepo)
 # =========================================================================
 
-# --- Git & System Files ---
+# --- Git & Repository Metadata ---
 .git
 .github
 .gitignore
+.gitattributes
 *.md
+!README.runtime.md
 LICENSE
 CHANGELOG.md
 
-# --- Development & IDE Settings ---
+# --- IDE & Editor ---
 .vscode
 .idea
 .pnp
@@ -20,25 +22,43 @@ CHANGELOG.md
 *.njsproj
 *.sln
 *.swp
+*.swo
 .editorconfig
+.DS_Store
+Thumbs.db
 
-# --- Dependencies & Package Manager Locks ---
-# (ปล่อยให้ Docker เป็นคนสั่ง npm install / yarn install ภายใน Container เอง)
+# --- Dependencies & Caches (installed inside container / build stages) ---
 node_modules
-/Frontend/node_modules
-/crystalcastle-dashboard/node_modules
+**/node_modules
 jspm_packages
 .npm
+.pnpm-store
+.yarn/cache
+.yarn/unplugged
 .eslintcache
 .prettiercache
+.cache
 
-# --- Build Outputs, Artifacts & Cache ---
+# --- Python & Rust Artifacts ---
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+target/
+
+# --- Build Outputs & Static Docs ---
 dist
 build
 out
 .next
 .nuxt
-.cache
 artifacts
 /artifacts
 .template-docs
@@ -48,16 +68,17 @@ knowledge-base
 Quiz
 Image
 
-# --- Logs and Runtime Files ---
+# --- Logs & Runtime ---
 logs
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+pnpm-debug.log*
 .logs
 /notify_system/*.log
 
-# --- Testing & Coverage ---
+# --- Tests & Coverage ---
 coverage
 .nyc_output
 __tests__
@@ -65,19 +86,26 @@ test
 tests
 .jest
 
-# --- Environment Variables & Secrets (CRITICAL SECURITY) ---
-# ห้ามหลุดเข้าไปใน Docker Image เด็ดขาดเพื่อความปลอดภัยของ API Keys
+# --- Secrets, Keys & Env Files (CRITICAL SECURITY) ---
 .env
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-.env.example
+.env.*
+!.env.example
 env.example.json
+service_account.json
+*service_account*.json
+**/secrets/**
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
 /version
 
-# --- Docker Specifics ---
+# --- Docker Build Context Files ---
 .dockerignore
 Dockerfile
+Dockerfile.*
 docker-compose.yml
-
+docker-compose.*.yml
+compose.yml
+compose.*.yml

@@ -1,0 +1,112 @@
+How to use a personal access token for private images
+
+For private GHCR images you need a classic personal access token (PAT) with package read scope, then log in before pulling .
+
+## Create the Token
+
+1. Open GitHub **Settings → Developer settings → Personal access tokens → Tokens (classic)**.
+2. Click **Generate new token (classic)**.
+3. Select scopes:
+   - `read:packages` to pull images
+   - `write:packages` to push images
+   - `repo` if the package is linked to a private repository
+4. Set an expiration and generate the token.
+5. Copy it immediately; GitHub won't show it again.
+
+GHCR authentication uses a classic PAT rather than a fine-grained token .
+
+## Log In Locally
+
+Avoid putting the token directly in your shell history:
+
+```bash
+export GHCR_TOKEN="ghp_your_token_here"
+export GHCR_USER="your-github-username"
+
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+```
+
+Then pull normally:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:<tag>
+```
+
+Docker stores the credential in `~/.docker/config.json`, so subsequent pulls work without logging in again.
+
+## Use It in CI
+
+Store the token as a repository secret, for example `GHCR_TOKEN`, then:
+
+```yaml
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+```
+
+For pull-only jobs, grant only the minimum workflow permission:
+
+```yaml
+    permissions:
+      contents: read
+      packages: read
+```
+
+If the image is in the same repository as the workflow, `secrets.GITHUB_TOKEN` is preferable to a PAT because it expires automatically and needs no manual rotation.[1]
+
+## Use It in Kubernetes
+
+Create an image pull secret:
+
+```bash
+kubectl create secret docker-registry ghcr-auth \
+  --docker-server=ghcr.io \
+  --docker-username=<github-username> \
+  --docker-password=<personal-access-token> \
+  --docker-email=<your-email>
+```
+
+Reference it from the pod spec:
+
+```yaml
+spec:
+  imagePullSecrets:
+    - name: ghcr-auth
+  containers:
+    - name: web
+      image: ghcr.io/<owner>/<repo>:<tag>
+```
+
+## Use It with Docker Compose
+
+Compose uses the credentials already stored by `docker login`, so run the login once on the machine:
+
+```bash
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+docker compose pull
+docker compose up -d
+```
+
+For a shared server, log in as the deployment user rather than baking the token into the compose file.
+
+## Security Practices
+
+- Never commit the token or place it in a `Dockerfile`, `compose.yaml`, or image layer.
+- Use `read:packages` only unless the job also publishes.
+- Set a short expiration and rotate the token on a schedule.
+- Prefer `GITHUB_TOKEN` inside GitHub Actions when the package belongs to the same repository.
+- For organization packages with SAML SSO, authorize the token for the organization after creating it.
+- If a pull returns `denied`, verify the token has `read:packages`, the package is linked to the repo, and the path is lowercase.
+
+To log out and clear stored credentials:
+
+```bash
+docker logout ghcr.io
+```
+
+การอ้างอิง:
+[1] Publishing and installing a package with GitHub Actions https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions
+[2] Working with the Container registry - GitHub Docs https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry

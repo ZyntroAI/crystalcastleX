@@ -1,25 +1,98 @@
 name: Sync Copilot Metrics
+
 on:
   schedule:
-    - cron: '0 0 * * 1' # รันทุกวันจันทร์ตอนเที่ยงคืน
+    # รันทุกวันจันทร์ 00:00 UTC
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      org:
+        description: "GitHub organization slug (optional override)"
+        type: string
+        default: ""
+      days:
+        description: "Lookback window in days (optional)"
+        type: string
+        default: "28"
+
+concurrency:
+  group: sync-copilot-metrics-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
 
 jobs:
   fetch-metrics:
+    name: Fetch Copilot Metrics
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+
     steps:
-      - name: Checkout Code
+      - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate Copilot Metrics token
+        env:
+          COPILOT_METRICS_TOKEN: ${{ secrets.COPILOT_METRICS_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${COPILOT_METRICS_TOKEN}" ]; then
+            echo "::error::COPILOT_METRICS_TOKEN is missing or empty."
+            exit 1
+          fi
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.x'
+          python-version: "3.12"
+          cache: "pip"
 
-      - name: Install Dependencies
-        run: pip install requests
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade pip
+          if [ -f "requirements.txt" ]; then
+            python3 -m pip install --no-cache-dir -r requirements.txt
+          else
+            python3 -m pip install --no-cache-dir "requests>=2.31.0"
+          fi
 
-      - name: Run Script
+      - name: Run Copilot metrics fetcher
+        id: fetch
         env:
-          GITHUB_TOKEN: ${{ secrets.COPILOT_METRICS_TOKEN }} # แนะนำให้เก็บ Token ใน GitHub Secrets เพื่อความปลอดภัย
-        run: python src/fetch_metrics.py
+          GITHUB_TOKEN: ${{ secrets.COPILOT_METRICS_TOKEN }}
+          GITHUB_ORG: ${{ inputs.org || vars.GITHUB_ORG || github.repository_owner }}
+          METRICS_DAYS: ${{ inputs.days || '28' }}
+          OUT_DIR: metrics
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p metrics
+          if [ ! -f "src/fetch_metrics.py" ]; then
+            echo "::error::Missing src/fetch_metrics.py"
+            exit 1
+          fi
 
+          python3 src/fetch_metrics.py
+
+          if [ -f "metrics/SUMMARY.md" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Copilot Metrics Summary"
+              echo ""
+              cat "metrics/SUMMARY.md"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload metrics artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-metrics-${{ github.run_id }}
+          path: metrics/
+          if-no-files-found: ignore
+          retention-days: 30

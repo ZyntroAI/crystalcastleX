@@ -1,3 +1,5 @@
+## [0.1.22](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.21...v0.1.22) (2027-01-01)
+
 ## [0.1.21](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.20...v0.1.21) (2027-01-01)
 
 ## [0.1.20](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.19...v0.1.20) (2027-01-01)
@@ -137,10 +139,4 @@
 ### Bug Fixes
 
 * **knowledge-base:** repair corrupted filenames and add JSX vs TSX guide ([#10](https://github.com/ZyntroAI/crystalcastleX/issues/10)) ([a102b7f](https://github.com/ZyntroAI/crystalcastleX/commit/a102b7f8ed58e38cf34302f8702a0eea85a8d37c))
-
-## PR #118
-- Title: Create middleware.ts
-- Author: zyntromedia
-- Status: closed
-- Updated: Fri Jan  1 19:41:54 UTC 2027
 

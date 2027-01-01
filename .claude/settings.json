@@ -1,0 +1,35 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(ruff *)",
+      "Bash(pyright*)",
+      "Bash(pytest*)",
+      "Bash(npm run lint*)",
+      "Bash(npm run typecheck*)",
+      "Bash(npm test*)",
+      "Bash(git status*)",
+      "Bash(git diff*)"
+    ],
+    "deny": [
+      "Bash(rm -rf /*)",
+      "Bash(helm upgrade*--namespace production*)",
+      "Read(.env)",
+      "Read(.env.*)",
+      "Edit(.env)",
+      "Edit(.env.*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bash -c 'p=\"${CLAUDE_FILE_PATH:-}\"; if [[ \"$p\" =~ (^|/)\\.env($|\\.) ]] && [[ ! \"$p\" =~ \\.(example|sample|template|dist)$ ]]; then echo \"Blocked editing env file: $p\" >&2; exit 2; fi'"
+          }
+        ]
+      }
+    ]
+  }
+}

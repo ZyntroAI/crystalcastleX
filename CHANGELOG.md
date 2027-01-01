@@ -1,5 +1,9 @@
 ## [1.5.36](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.35...v1.5.36) (2026-10-12)
 
+## 2027-01-01 — PR #98: Create AGENTS.md (@zyntromedia)
+- Merge commit: `a10ec29dfd261a2e8550a782b21fd24c88c1a1ab`
+
+
 ## [1.5.35](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.34...v1.5.35) (2026-10-12)
 
 ## [1.5.34](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.33...v1.5.34) (2026-10-12)

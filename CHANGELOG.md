@@ -1,5 +1,9 @@
 ## [0.1.0](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.36...v0.1.0) (2027-01-01)
 
+## 2027-01-01 — PR #104: Create pyrightconfig.json (@zyntromedia)
+- Merge commit: `234ed19fd8bd68c77b8b15233a5f246a5639a85b`
+
+
 
 ### Bug Fixes
 

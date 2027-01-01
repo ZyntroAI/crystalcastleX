@@ -1,12 +1,21 @@
-`yaml
-blankissuesenabled: false
+blank_issues_enabled: false
 contact_links:
-  - name: 📖 Documentation Hub
-    url: https://github.com/1napz/crystalcastle/tree/main/docs
-    about: อ่านเอกสารก่อนเปิด Issue
-  - name: 💬 Discussions
-    url: https://github.com/1napz/crystalcastle/tree/main/discussions
-    about: ใช้สำหรับถามคำถามทั่วไปหรือแลกเปลี่ยนไอเดีย
-`
+  - name: 📚 Knowledge Base Index
+    url: https://github.com/ZyntroAI/CrystalCastleX/blob/main/Knowledge-base/README.md
+    about: ค้นหาคู่มือ CI/CD, testing, analytics และ workflow ก่อนเปิด issue
 
----
+  - name: ⚙️ CI/CD & GitHub Actions
+    url: https://github.com/ZyntroAI/CrystalCastleX/tree/main/Knowledge-base/devops/github-actions
+    about: ตรวจสอบ workflow logs, PR status และแนวทางแก้ปัญหา pipeline
+
+  - name: 🛠️ Git Troubleshooting
+    url: https://github.com/ZyntroAI/CrystalCastleX/blob/main/Knowledge-base/devops/troubleshooting-git-errors.md
+    about: วิธีแก้ conflict, rebase, hook และ branch protection เบื้องต้น
+
+  - name: 🧪 Testing Guidelines
+    url: https://github.com/ZyntroAI/CrystalCastleX/tree/main/Knowledge-base/engineering/testing
+    about: มาตรฐาน unit test, mocks/fakes และแนวทางตรวจคุณภาพโค้ด
+
+  - name: 🤖 AI & Automation
+    url: https://github.com/ZyntroAI/CrystalCastleX/tree/main/Knowledge-base/ai-and-automation
+    about: สถาปัตยกรรม rule vs LLM, sampling และ browser automation

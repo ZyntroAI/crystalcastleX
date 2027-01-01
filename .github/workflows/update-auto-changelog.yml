@@ -4,9 +4,18 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - "CHANGELOG.md"
+
+concurrency:
+  group: auto-changelog-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   changelog:
+    if: >-
+      github.actor != 'github-actions[bot]' &&
+      !startsWith(github.event.head_commit.message, 'chore(changelog):')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -17,14 +26,100 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Get latest commits
-        id: commits
+      - name: Generate changelog section
+        id: changelog
+        shell: bash
         run: |
-          # ดึง commits ตั้งแต่ tag ล่าสุด
-          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-          if [ -z "$LAST_TAG" ]; then
-            COMMITS=$(git log --pretty=format:"- %s (%an)" -10)
-          else
-            COMMITS=$(git log ${LAST_TAG}..HEAD --pretty=format:"- %s (%an)")
+          set -euo pipefail
+
+          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || true)
+          RANGE="${LAST_TAG:+${LAST_TAG}..}HEAD"
+          HEAD_SHA=$(git rev-parse --short HEAD)
+          DATE_UTC=$(date -u +%Y-%m-%d)
+          HEADING="${LAST_TAG:-unreleased-${HEAD_SHA}}"
+
+          # กันการสร้าง section ซ้ำหาก commit นี้ถูกบันทึกไว้แล้วใน CHANGELOG.md
+          if [ -f CHANGELOG.md ] && grep -qE "\(${HEAD_SHA}\)|## \[?${HEADING}" CHANGELOG.md; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
-          echo "commits<<EOF"
+
+          RAW_LOG=$(git log "$RANGE" --no-merges --pretty=format:"%s%x09%h%x09%an" -n 100 || true)
+          if [ -z "$RAW_LOG" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          FEATS=""
+          FIXES=""
+          OPS=""
+          OTHERS=""
+
+          while IFS=$'\t' read -r subj sha author; do
+            [ -z "$subj" ] && continue
+            case "$subj" in
+              chore\(changelog\):*) continue ;;
+              feat*|feature*) FEATS="${FEATS}- ${subj} (\`${sha}\`, ${author})"$'\n' ;;
+              fix*|bug*)      FIXES="${FIXES}- ${subj} (\`${sha}\`, ${author})"$'\n' ;;
+              ci*|build*|ops*|perf*) OPS="${OPS}- ${subj} (\`${sha}\`, ${author})"$'\n' ;;
+              *)              OTHERS="${OTHERS}- ${subj} (\`${sha}\`, ${author})"$'\n' ;;
+            esac
+          done <<< "$RAW_LOG"
+
+          {
+            echo "skip=false"
+            echo "section<<__CHANGELOG_SECTION_EOF__"
+            echo "## [${HEADING}] - ${DATE_UTC}"
+            [ -n "$FEATS" ]  && printf "\n### Features\n%s" "$FEATS"
+            [ -n "$FIXES" ]  && printf "\n### Fixes\n%s" "$FIXES"
+            [ -n "$OPS" ]    && printf "\n### CI / Performance\n%s" "$OPS"
+            [ -n "$OTHERS" ] && printf "\n### Other\n%s" "$OTHERS"
+            echo "__CHANGELOG_SECTION_EOF__"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update CHANGELOG.md
+        if: steps.changelog.outputs.skip != 'true'
+        shell: bash
+        env:
+          SECTION: ${{ steps.changelog.outputs.section }}
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          import os
+          import pathlib
+
+          path = pathlib.Path("CHANGELOG.md")
+          section = os.environ["SECTION"].strip()
+          header = "# Changelog\n\nAll notable changes to **CrystalCastleX / SnapzReview** are documented here.\n\n"
+
+          if not path.exists():
+              path.write_text(header + section + "\n", encoding="utf-8")
+          else:
+              content = path.read_text(encoding="utf-8")
+              marker = "## ["
+              idx = content.find(marker)
+              if idx != -1:
+                  updated = content[:idx] + section + "\n\n" + content[idx:]
+              else:
+                  updated = content.rstrip() + "\n\n" + section + "\n"
+              path.write_text(updated, encoding="utf-8")
+          PY
+
+      - name: Commit and push CHANGELOG.md
+        if: steps.changelog.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "No changelog changes to commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "chore(changelog): update for $(git rev-parse --short HEAD)"
+          git pull --rebase --autostash origin main
+          git push origin main

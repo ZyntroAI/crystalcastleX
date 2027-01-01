@@ -1,0 +1,134 @@
+name: Release Draft
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+concurrency:
+  group: release-draft-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  create-draft-release:
+    name: Create GitHub Release Draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository & tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Extract changelog section & generate draft body
+        id: notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION="${TAG_NAME#v}"
+          NOTES_FILE="${RUNNER_TEMP}/release_notes.md"
+          EXTRACTED_FILE="${RUNNER_TEMP}/changelog_section.md"
+
+          # 1. พยายามดึง section ของเวอร์ชันจาก CHANGELOG.md (รองรับทั้ง ## [0.1.0] และ ## [v0.1.0])
+          if [ -f "CHANGELOG.md" ]; then
+            python3 - "${VERSION}" "${TAG_NAME}" "CHANGELOG.md" "${EXTRACTED_FILE}" <<'PY'
+          import pathlib
+          import re
+          import sys
+
+          version, tag, changelog_path, out_path = sys.argv[1:5]
+          text = pathlib.Path(changelog_path).read_text(encoding="utf-8")
+
+          # จับหัวข้อระดับ 2 เช่น ## [0.1.0] - 2027-01-02 หรือ ## [v0.1.0]
+          heading_re = re.compile(r"^##\s+\[?v?([^\s\]\n]+)\]?.*$", re.MULTILINE)
+          matches = list(heading_re.finditer(text))
+
+          targets = {version.lstrip("v"), tag.lstrip("v")}
+          for idx, match in enumerate(matches):
+              ver_token = match.group(1).lstrip("v")
+              if ver_token in targets:
+                  start = match.end()
+                  end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+                  body = text[start:end].strip()
+                  # ตัด reference link footer ถ้าหลุดมาใน section สุดท้าย
+                  body = re.sub(r"\n\[[^\]]+\]:\s*https?://\S+.*$", "", body, flags=re.MULTILINE).strip()
+                  if body:
+                      pathlib.Path(out_path).write_text(body + "\n", encoding="utf-8")
+                      sys.exit(0)
+          sys.exit(1)
+          PY
+          fi
+
+          # 2. ถ้าไม่พบ section ใน CHANGELOG.md ให้ใช้ GitHub API generate notes เป็น fallback
+          if [ -f "${EXTRACTED_FILE}" ]; then
+            {
+              echo "## Changes (${TAG_NAME})"
+              echo ""
+              cat "${EXTRACTED_FILE}"
+            } > "${NOTES_FILE}"
+            echo "source=changelog" >> "${GITHUB_OUTPUT}"
+          else
+            PREV_TAG="$(git tag --sort=-v:refname | grep -vxF "${TAG_NAME}" | head -n 1 || true)"
+            if [ -n "${PREV_TAG}" ]; then
+              gh api \
+                -X POST \
+                "repos/${{ github.repository }}/releases/generate-notes" \
+                -f tag_name="${TAG_NAME}" \
+                -f previous_tag_name="${PREV_TAG}" \
+                --jq '.body' > "${NOTES_FILE}"
+            else
+              gh api \
+                -X POST \
+                "repos/${{ github.repository }}/releases/generate-notes" \
+                -f tag_name="${TAG_NAME}" \
+                --jq '.body' > "${NOTES_FILE}"
+            fi
+            echo "source=github_generated" >> "${GITHUB_OUTPUT}"
+          fi
+
+          # 3. แนบลิงก์เปรียบเทียบ tag แบบย่อท้าย draft
+          {
+            echo ""
+            echo "---"
+            echo "Source: \`${{ steps.notes.outputs.source }}\` | Tag: \`${TAG_NAME}\`"
+          } >> "${NOTES_FILE}"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+
+      - name: Create or update draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          NOTES_FILE: ${{ runner.temp }}/release_notes.md
+        run: |
+          set -euo pipefail
+
+          RELEASE_TITLE="CrystalCastle ${TAG_NAME}"
+
+          # ตรวจว่ามี draft release ของ tag นี้แล้วหรือยัง (idempotent กรณี re-run)
+          EXISTING_ID="$(gh release list --limit 100 --json tagName,isDraft,databaseId \
+            --jq ".[] | select(.tagName == \"${TAG_NAME}\" and .isDraft == true) | .databaseId" | head -n 1 || true)"
+
+          if [ -n "${EXISTING_ID}" ]; then
+            gh release edit "${TAG_NAME}" \
+              --draft \
+              --title "${RELEASE_TITLE}" \
+              --notes-file "${NOTES_FILE}"
+            echo "Updated existing draft release for ${TAG_NAME}."
+          else
+            gh release create "${TAG_NAME}" \
+              --draft \
+              --verify-tag \
+              --title "${RELEASE_TITLE}" \
+              --notes-file "${NOTES_FILE}"
+            echo "Created draft release for ${TAG_NAME}."
+          fi

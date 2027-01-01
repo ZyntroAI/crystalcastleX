@@ -1,0 +1,126 @@
+name: Logs Maintenance
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "logs/**"
+  schedule:
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+    inputs:
+      retention_days:
+        description: "Delete archived logs older than N days (when using cache)"
+        type: string
+        default: "30"
+
+concurrency:
+  group: logs-maintenance-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  logs-check:
+    name: Validate, Archive & Maintain Logs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Validate logs directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs logs/raw logs/archive
+          if [ ! -f "logs/video.json" ]; then
+            echo "::error::logs/video.json is missing"
+            exit 1
+          fi
+          echo "Validated logs/video.json"
+
+      - name: Restore logs archive cache
+        id: archive-cache
+        uses: actions/cache@v4
+        with:
+          path: logs/archive
+          key: logs-archive-${{ github.run_id }}
+          restore-keys: |
+            logs-archive-
+
+      - name: Archive raw logs
+        id: archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          if find logs/raw -mindepth 1 -print -quit | grep -q .; then
+            STAMP="$(date -u +'%Y-%m-%d-%H%M%S')"
+            ARCHIVE_FILE="logs/archive/${STAMP}-logs.tar.gz"
+            tar -czf "${ARCHIVE_FILE}" -C logs raw
+            echo "created=true" >> "${GITHUB_OUTPUT}"
+            echo "file=${ARCHIVE_FILE}" >> "${GITHUB_OUTPUT}"
+            echo "Archived logs/raw to ${ARCHIVE_FILE}"
+          else
+            echo "created=false" >> "${GITHUB_OUTPUT}"
+            echo "No raw logs to archive"
+          fi
+
+      - name: Cleanup archived logs older than retention window
+        env:
+          RETENTION_DAYS: ${{ inputs.retention_days || '30' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! [[ "${RETENTION_DAYS}" =~ ^[0-9]+$ ]]; then
+            echo "::error::retention_days must be a non-negative integer"
+            exit 1
+          fi
+          DELETED_COUNT="$(find logs/archive -type f -mtime "+${RETENTION_DAYS}" -print -delete | wc -l | tr -d ' ')"
+          echo "Cleaned up ${DELETED_COUNT} archived log file(s) older than ${RETENTION_DAYS} days"
+
+      - name: Upload logs archive artifact
+        if: steps.archive.outputs.created == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-archive-${{ github.run_id }}
+          path: ${{ steps.archive.outputs.file }}
+          retention-days: 30
+
+      - name: Write job summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Logs Maintenance Summary"
+              echo ""
+              echo "- Commit SHA: \`${{ github.sha }}\`"
+              echo "- Archive created: \`${{ steps.archive.outputs.created || 'false' }}\`"
+              echo "- Archive file: \`${{ steps.archive.outputs.file || 'n/a' }}\`"
+              echo "- Workflow status: \`${{ job.status }}\`"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Notify on failure
+        if: failure()
+        env:
+          NOTIFY_URL: ${{ secrets.LOGS_NOTIFY_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${NOTIFY_URL}" ]; then
+            echo "::notice::LOGS_NOTIFY_WEBHOOK not configured; skipping external alert."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 15 \
+            -X POST "${NOTIFY_URL}" \
+            -H "Content-Type: application/json" \
+            -d "{\"text\":\"Logs Maintenance failed (${GITHUB_REPOSITORY} #${GITHUB_RUN_ID}): ${RUN_URL}\"}"

@@ -1,0 +1,118 @@
+name: Security Scan Suite
+run-name: 🔒 Security Scan — ${{ github.event_name }} @ ${{ github.ref_name }}
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: '0 4 * * 1'  # Weekly scan every Monday 11:00 ICT
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gitleaks:
+    name: 🕵️ Secret Scan (Git History)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          no-banner: true
+          redact: true
+          exit-code: '1'
+
+  trivy:
+    name: 🛡️ Vulnerability & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Run Trivy Repository Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: 'repo'
+          scanners: 'vuln,secret,config'
+          severity: 'CRITICAL,HIGH,MEDIUM'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          hide-progress: true
+
+      - name: Upload SARIF to GitHub Security
+        uses: github/codeql-action/upload-sarif@v4
+        if: always() && hashFiles('trivy-results.sarif') != ''
+        with:
+          sarif_file: 'trivy-results.sarif'
+          category: 'trivy/repo'
+          wait-for-processing: true
+
+  dependency-review:
+    name: 📦 Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Review Dependency Changes
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: moderate
+          license-check: true
+          comment-summary-in-pr: always
+
+  summary:
+    name: 📊 Security Scan Summary
+    runs-on: ubuntu-latest
+    needs: [gitleaks, trivy, dependency-review]
+    if: always()
+    steps:
+      - name: Write Step Summary
+        shell: bash
+        env:
+          GITLEAKS_RES: ${{ needs.gitleaks.result }}
+          TRIVY_RES: ${{ needs.trivy.result }}
+          DEP_RES: ${{ needs.dependency-review.result }}
+        run: |
+          fmt() {
+            case "$1" in
+              success) echo "✅ PASS" ;;
+              skipped) echo "⏭️ SKIPPED" ;;
+              cancelled) echo "🛑 CANCELLED" ;;
+              *) echo "❌ ${1:-UNKNOWN}" ;;
+            esac
+          }
+
+          {
+            echo "## 🔒 Security Scan Summary"
+            echo ""
+            echo "| Check | Status |"
+            echo "| --- | --- |"
+            echo "| 🕵️ Gitleaks | $(fmt "$GITLEAKS_RES") |"
+            echo "| 🛡️ Trivy | $(fmt "$TRIVY_RES") |"
+            echo "| 📦 Dependency Review | $(fmt "$DEP_RES") |"
+            echo ""
+            echo "Details: https://github.com/${{ github.repository }}/security/code-scanning"
+          } >> "$GITHUB_STEP_SUMMARY"

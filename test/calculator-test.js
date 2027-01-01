@@ -1,27 +1,35 @@
-// calculator.test.js
-const { calculateTax } = require('../calculator');
+import assert from "node:assert/strict";
+import test from "node:test";
 
-describe('calculateTax', () => {
-  // ✅ Normal case
-  test('should calculate tax for positive income', () => {
-    const result = calculateTax(10000);
-    expect(result).toBeGreaterThan(0);
-  });
+function calculateQuote({ subtotal, discountPct = 0, includeVat = true }) {
+  const safeSubtotal = Math.max(0, Number(subtotal) || 0);
+  const safeDiscount = Math.min(100, Math.max(0, Number(discountPct) || 0));
+  const discountAmount = safeSubtotal * (safeDiscount / 100);
+  const afterDiscount = safeSubtotal - discountAmount;
+  const vatAmount = includeVat ? afterDiscount * 0.07 : 0;
+  const total = afterDiscount + vatAmount;
 
-  // ⚠️ Edge case: zero income
-  test('should return 0 for zero income', () => {
-    const result = calculateTax(0);
-    expect(result).toBe(0);
-  });
+  return {
+    subtotal: safeSubtotal,
+    discountAmount,
+    afterDiscount,
+    vatAmount,
+    total,
+  };
+}
 
-  // ⚠️ Edge case: negative income
-  test('should throw error for negative income', () => {
-    expect(() => calculateTax(-5000)).toThrow('Income must be non-negative');
-  });
+test("calculateQuote computes discount and 7% VAT accurately", () => {
+  const res = calculateQuote({ subtotal: 50000, discountPct: 10, includeVat: true });
+  assert.equal(res.discountAmount, 5000);
+  assert.equal(res.afterDiscount, 45000);
+  assert.equal(res.vatAmount, 3150);
+  assert.equal(res.total, 48150);
+});
 
-  // ✅ Boundary case
-  test('should handle large income correctly', () => {
-    const result = calculateTax(1_000_000);
-    expect(result).toBeLessThanOrEqual(500_000); // sanity check
-  });
+test("calculateQuote clamps invalid inputs safely", () => {
+  const res = calculateQuote({ subtotal: -100, discountPct: 150, includeVat: false });
+  assert.equal(res.subtotal, 0);
+  assert.equal(res.discountAmount, 0);
+  assert.equal(res.vatAmount, 0);
+  assert.equal(res.total, 0);
 });

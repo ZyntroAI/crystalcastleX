@@ -1,0 +1,212 @@
+วิธีทำ Access Control ที่ระดับ Chunk ตอน Query
+
+การทำ Access Control ระดับ chunk ตอน query ที่ปลอดภัยที่สุดคือ ** stamped ACL ลงบนทุก chunk ตอน ingestion แล้วกรองก่อนการค้นหาเวกเตอร์ (pre-filtering)** โดยใช้ตัวตนและสิทธิ์ของผู้ใช้ที่ผ่านการยืนยันจากฝั่ง server ไม่ใช่ค่าที่ client ส่งมา[1][2]
+
+## หลักการทำงาน
+
+```text
+ผู้ใช้ล็อกอิน
+    ↓
+ยืนยันตัวตน + ดึง groups/roles จาก SSO
+    ↓
+สร้าง authorization filter
+    ↓
+Vector search แบบ pre-filter
+    ↓
+ตรวจสิทธิ์ซ้ำกับระบบต้นทาง (สำหรับข้อมูลอ่อนไหว)
+    ↓
+ส่งเฉพาะ chunk ที่อนุญาตให้ LLM
+    ↓
+บันทึก audit log
+```
+
+จุดสำคัญคือ **ต้องกรองก่อนที่เนื้อหาจะถึง LLM** ไม่ใช่ให้ LLM อ่านแล้วค่อยตัดสินใจ เพราะเมื่อเนื้อหาเข้าสู่ context แล้ว ถือว่ามีความเสี่ยงรั่วไหลแล้ว[3][4]
+
+## ขั้นที่ 1: Stamp ACL ลงทุก Chunk
+
+ตอน ingestion ต้องคัดลอกสิทธิ์จากระบบต้นทางลง chunk ทุกอัน ไม่ใช่เก็บไว้ที่ระดับเอกสารเท่านั้น:
+
+```json
+{
+  "chunk_id": "doc-142-c03",
+  "document_id": "doc-142",
+  "tenant_id": "tenant-acme",
+  "classification": "confidential",
+  "allowed_users": ["u-102", "u-305"],
+  "allowed_groups": ["grp-finance", "grp-support"],
+  "allowed_roles": ["finance_officer"],
+  "denied_principals": ["grp-contractor"],
+  "acl_version": "18",
+  "acl_source": "sharepoint",
+  "acl_synced_at": "2026-12-01T10:00:00Z",
+  "policy_reference": "policy-acl-v4"
+}
+```
+
+ควรเก็บ `acl_version` และ `acl_synced_at` ด้วยเพื่อตรวจว่าสิทธิ์ที่ index ไว้ล้าสมัยหรือไม่[5][6]
+
+**ข้อควรระวัง:** ถ้าเอกสารหนึ่งมีหลายส่วนที่คนละกลุ่มเข้าถึงได้ ต้องแยก chunk ตามขอบเขตสิทธิ์ ไม่ใช่ใช้ ACL เดียวทั้งเอกสาร มิฉะนั้นผู้ใช้ที่เห็นได้เพียงบางส่วนจะเห็นทั้งเอกสาร[7]
+
+## ขั้นที่ 2: แปลงผู้ใช้เป็น Principal Set
+
+หลังยืนยันตัวตน ให้ดึงสิทธิ์จากแหล่งกลาง เช่น SSO, LDAP หรือระบบ authorization:
+
+```python
+def resolve_principals(user):
+    return {
+        "user_id": user.id,
+        "groups": get_groups_from_sso(user.id),
+        "roles": get_roles_from_sso(user.id),
+        "tenant_id": user.tenant_id,
+        "clearance": user.clearance_level,
+    }
+```
+
+ห้ามรับ `groups` หรือ `tenant_id` จาก request body โดยตรง เพราะผู้ใช้สามารถปลอมแปลงได้ ต้อง derive จาก token ที่ผ่านการตรวจสอบหรือจาก session ฝั่ง server เท่านั้น[6]
+
+## ขั้นที่ 3: สร้าง Filter แบบ Pre-filtering
+
+สมมติฐานความปลอดภัยคือ **ไม่พบสิทธิ์ = ไม่เห็นข้อมูล** หรือ fail closed:
+
+```python
+def build_acl_filter(p):
+    return {
+        "tenant_id": p["tenant_id"],
+        "status": "active",
+        "$and": [
+            {"effective_from": {"$lte": today()}},
+            {"$or": [
+                {"effective_until": {"$exists": False}},
+                {"effective_until": {"$gte": today()}}
+            ]},
+            {"$or": [
+                {"allowed_users": {"$in": [p["user_id"]]}},
+                {"allowed_groups": {"$in": p["groups"]}},
+                {"allowed_roles": {"$in": p["roles"]}},
+                {"classification": "public"}
+            ]},
+            {"denied_principals": {"$nin": p["groups"] + p["roles"]}}
+        ]
+    }
+```
+
+หลักคือให้ฐานข้อมูลกรองเฉพาะ chunk ที่ผ่านเงื่อนไข แล้วจึงทำ ANN search ภายใน subset นั้น วิธีนี้ทั้งปลอดภัยและมีประสิทธิภาพกว่าการค้นทั้งหมดแล้วตัดทีหลัง[1][8]
+
+## ขั้นที่ 4: ตรวจสิทธิ์ซ้ำแบบ Real-time สำหรับข้อมูลอ่อนไหว
+
+ACL ที่ stamped ไว้ตอน ingestion อาจล้าสมัยได้หากสิทธิ์ในระบบต้นทางเปลี่ยน ดังนั้นสำหรับข้อมูลระดับ confidential หรือ restricted ควรตรวจสิทธิ์กับระบบต้นทางอีกครั้งก่อนส่งให้ LLM:
+
+```python
+def authorize_chunks(user, chunks):
+    approved = []
+    for chunk in chunks:
+        if not is_tenant_match(user, chunk):
+            continue
+        if not check_source_permission(user, chunk.document_id):
+            continue
+        approved.append(chunk)
+    return approved
+```
+
+วิธีนี้ทำให้การเปลี่ยนแปลงสิทธิ์มีผลทันที ไม่ต้องรอรอบ sync รอบถัดไป[5]
+
+## เปรียบเทียบ Pre-filter กับ Post-filter
+
+| หัวข้อ | Pre-filtering | Post-filtering |
+|---|---|---|
+| หลักการ | กรองก่อนค้นเวกเตอร์ | ค้นก่อนแล้วกรองผลลัพธ์ |
+| ความปลอดภัย | สูงกว่า เพราะไม่ดึงข้อมูลต้องห้ามมา | เสี่ยงหากเนื้อหาถูกส่งต่อก่อนกรอง |
+| ประสิทธิภาพ | ดีเมื่อ filter มี selectivity สูง | อาจดึงผลลัพธ์ที่ใช้ไม่ได้จำนวนมาก |
+| ความซับซ้อน | ต้องรองรับ metadata filter ใน vector DB | ง่ายกว่าแต่ต้องระวังจุดรั่ว |
+| เหมาะกับ | ระบบองค์กรที่มีสิทธิ์ซับซ้อน | ระบบเล็กหรือข้อมูลสาธารณะ |
+
+หากเลี่ยงไม่ได้ต้องใช้ post-filter ต้องมั่นใจว่าการกรองเกิด **ก่อน** เนื้อหาถูกส่งเข้า LLM หรือ cache และต้องไม่มีการ log เนื้อหาที่ถูกปฏิเสธ[3][9]
+
+## Tenant Isolation
+
+นอกจากการกรองด้วย ACL ควรแยกขอบเขตเพิ่มอีกชั้น:
+
+- **Collection ต่อ tenant** สำหรับลูกค้าองค์กรขนาดใหญ่
+- **Namespace หรือ partition** ตาม tenant และภูมิภาค
+- **API key แยกตาม tenant** เพื่อไม่ให้ query ข้ามขอบเขตได้แม้ filter ผิด
+
+การมี filter อย่างเดียวไม่ถือเป็นกำแพงความปลอดภัยที่เพียงพอ เพราะข้อผิดพลาดในโค้ดเพียงจุดเดียวอาจทำให้ข้าม tenant ได้[8]
+
+## การจัดการเมื่อ ACL เปลี่ยน
+
+ต้องมีกลไกอัปเดตเมื่อสิทธิ์เปลี่ยน:
+
+1. รับ event จากระบบต้นทางผ่าน webhook หรือ change feed
+2. อัปเดต `allowed_groups`, `allowed_roles`, `acl_version` ของ chunk ที่เกี่ยวข้อง
+3. ถ้าเป็นการเพิกถอนสิทธิ์ ให้ลบหรือทำให้ chunk ใช้ไม่ได้ทันที
+4. ตรวจ hash หรือเวอร์ชันของ ACL เทียบกับต้นทางเป็นระยะ
+5. มี scheduled reconciliation อย่างน้อยวันละครั้ง
+
+หากไม่ทำขั้นนี้ ระบบจะยังคงคืนเนื้อหาที่ผู้ใช้ถูกเพิกถอนสิทธิ์ไปแล้ว[2][6]
+
+## Cache ต้องผูกกับสิทธิ์
+
+หากมี cache คำตอบหรือผลลัพธ์ retrieval ต้องผูก cache key กับ:
+
+```text
+tenant_id + user_id หรือ group_set + query + acl_version
+```
+
+อย่าใช้ cache ร่วมกันข้ามผู้ใช้ เพราะอาจทำให้ผู้ใช้หนึ่งได้รับคำตอบที่สร้างจากเอกสารที่ตนไม่มีสิทธิ์[3]
+
+## Audit และการตรวจสอบ
+
+ทุกคำขอควรบันทึก:
+
+- `request_id` และ `user_id`
+- principal set ที่ใช้กรอง
+- filter ที่ใช้จริง
+- chunk IDs ที่ถูก retrieve
+- chunk IDs ที่ถูกปฏิเสธพร้อมเหตุผล
+- ACL version ของแต่ละ chunk
+- เวลาที่ตรวจสิทธิ์
+- โมเดลและ prompt version
+
+ข้อมูลนี้ช่วยตอบคำถามย้อนหลังได้ว่าเหตุใดผู้ใช้จึงเห็นหรือไม่เห็นเนื้อหาบางส่วน และช่วยตรวจหาการรั่วไหลได้ 
+
+## ข้อผิดพลาดที่พบบ่อย
+
+- เก็บ ACL เฉพาะระดับเอกสาร ทำให้ chunk ที่มีสิทธิ์ต่างกันถูกกรองผิด
+- ให้ LLM ตัดสินใจแทนระบบสิทธิ์ เช่น สั่งใน prompt ว่า "ห้ามเปิดเผยข้อมูลลับ" ซึ่งไม่ใช่การควบคุมที่แท้จริง
+- รับ `tenant_id` หรือ `role` จาก client โดยไม่ตรวจสอบ
+- ใช้ post-filter แล้วส่งผลลัพธ์ทั้งหมดเข้า LLM ก่อนกรอง
+- ไม่มีค่าเริ่มต้นแบบ deny เมื่อ metadata หาย
+- cache คำตอบข้ามผู้ใช้โดยไม่ผูกกับสิทธิ์
+- sync ACL นานเกินไป ทำให้สิทธิ์ที่ถูกเพิกถอนยังใช้งานได้
+- ไม่ทดสอบด้วยบัญชีผู้ใช้จริงหลายบทบาท ทำให้ไม่พบช่องโหว่
+
+## Checklist ก่อนใช้งานจริง
+
+- ACL ถูก stamp ที่ chunk ทุกอัน
+- มี `tenant_id` และแยก partition ตาม tenant
+- ใช้ pre-filtering เป็นค่าเริ่มต้น
+- ตรวจสิทธิ์ซ้ำกับระบบต้นทางสำหรับข้อมูลอ่อนไหว
+- ค่าเริ่มต้นเมื่อไม่มี metadata คือปฏิเสธ
+- มีกลไก sync และ reconcile ACL
+- cache ผูกกับสิทธิ์และเวอร์ชัน ACL
+- มี audit log ครบถ้วน
+- ทดสอบด้วยชุดบทบาทและ tenant จริง
+- ทดสอบกรณีสิทธิ์ถูกเพิกถอนระหว่างใช้งาน
+
+แนวทางนี้ทำให้การควบคุมสิทธิ์เกิดขึ้นที่ชั้นข้อมูลจริง ไม่ใช่แค่คำสั่งใน prompt และช่วยให้ Agent ใช้งานข้อมูลองค์กรได้อย่างปลอดภัยและตรวจสอบได้.
+
+การอ้างอิง:
+[1] Policy-aware Vector Search: A Vision for Fine Grained Access Control in Vector Databases https://arxiv.org/pdf/2606.19803.pdf
+[2] Secure Enterprise RAG: ACLs, Tenant Filters, Provenance, and Oracle Deep Data Security https://blogs.oracle.com/developers/secure-enterprise-rag-acls-tenant-filters-provenance-and-oracle-deep-data-security
+[3] Authorization-First Retrieval Enforcing Least Privilege in Multi-Agent RAG Systems https://aclanthology.org/2026.trustnlp-main.15.pdf
+[4] Preserving Source Data Access Controls in AI Systems https://air-governance-framework.finos.org/mitigations/mi-16_preserving-source-data-access-controls-in-ai-systems.html
+[5] Authorizing access to data with RAG implementations https://aws.amazon.com/blogs/security/authorizing-access-to-data-with-rag-implementations/
+[6] Securing RAG Pipelines and Vector Databases https://www.algomox.com/blogs/securing-rag-pipelines-and-vector-databases/
+[7] RAG Access Control: Permission-Aware Retrieval Explained https://www.sevydevy.com/learn/rag-access-control
+[8] Vector Store Access Control & Data Governance | Vector DB & RAG Security | Mirror Academy https://mirrorsecurity.io/academy/A/vector-db-access-control
+[9] RAG Authorization - OpenFGA https://openfga.dev/docs/modeling/agents/rag-authorization
+[10] Isolation Is Not Confidentiality: Security Boundaries of Geometric Access Control in RAG https://arxiv.org/pdf/2611.14061.pdf
+[11] Metadata-aware RAG for Enforcing Access Control and Metadata-based Filtering: Proof of Concept and Evaluation https://dl.acm.org/doi/10.1145/3769002.3769952
+[12] [PDF] Metadata-aware RAG for Enforcing Access Control and ... - Trepo https://trepo.tuni.fi/bitstream/handle/10024/235565/Metadata-aware_RAG_for_Enforcing_Access_Control_and_Metadata-based_Filtering.pdf?sequence=1&isAllowed=y
+[13] Document-Level Access Control - Foundry IQ (Azure AI Search) https://learn.microsoft.com/th-th/azure/search/search-document-level-access-overview
+[14] Permission-Aware RAG: Access Control and Index Freshness in 2026 https://dev.to/dublecc/permission-aware-rag-access-control-and-index-freshness-in-2026-4159

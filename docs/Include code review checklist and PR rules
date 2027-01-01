@@ -1,0 +1,136 @@
+Include code review checklist and PR rules
+
+Here are the PR rules and code review checklist to add to the template, replacing the shorter checklist in Section 13.
+
+## 13. Pull Request Rules
+
+- One logical change per PR: a single feature, bug fix, or refactor, never a mix[1]
+- Keep diffs reviewable, ideally under about 400 changed lines; split larger work into staged PRs or hide unfinished work behind a feature flag[1][2]
+- Self-review your own diff before requesting review, and remove debug statements and stray `console` calls[3]
+- Write a description covering what changed, why, and exactly how to verify it[1]
+- Call out risk, rollback steps, migrations, and anything you're unsure about[1]
+- Rebase or merge the latest `main` before requesting review, and confirm CI is green[3]
+- Request the reviewer who owns the affected area, and keep the reviewer count small (one to two)[3]
+- Link the ticket or issue, and mark generated files or lockfile changes separately
+- Resolve every review comment before merging, and require at least one approval 
+- Prefer squash merges with a Conventional Commit message (`feat:`, `fix:`, `refactor:`, `chore:`), and delete the branch after merge
+
+### PR Description Template
+
+```markdown
+## What
+[One sentence describing the change — no "and".]
+
+## Why
+[Link to ticket. What problem does this solve?]
+
+## How
+[Brief implementation notes and any trade-offs.]
+
+## Testing
+- [ ] Unit tests added or updated
+- [ ] Manually verified: [steps]
+- [ ] Checked loading, error, and empty states
+
+## Risk and Rollback
+[Risk level, feature flag, migration notes, or "None".]
+
+## Screenshots
+[Before / after for UI changes.]
+```
+
+## 14. Code Review Checklist
+
+### Correctness
+
+- [ ] The change matches the PR description and the linked ticket[4]
+- [ ] Edge cases handled: empty lists, null values, boundary numbers, long text[5]
+- [ ] Loading, empty, error, and success states all render correctly[4]
+- [ ] Error paths surface a meaningful message instead of failing silently[5]
+
+### React and Hooks
+
+- [ ] Hooks are called only at the top level, never conditionally 
+- [ ] Effect dependency arrays are correct and complete
+- [ ] Every subscription, timer, and listener has a cleanup function 
+- [ ] No state updates or side effects during render 
+- [ ] Derived values are computed during render, not synced with `useEffect`
+- [ ] List keys are stable and derived from data, not array index
+- [ ] Components stay focused; anything past roughly 200–300 lines is split 
+
+### Type Safety
+
+- [ ] No new `any`; `unknown` plus type guards where needed 
+- [ ] Props, hook returns, and public functions are explicitly typed 
+- [ ] No non-null assertions hiding a real null case
+- [ ] Discriminated unions used instead of piles of optional booleans
+
+### State and Data
+
+- [ ] State lives as close as possible to where it's used
+- [ ] Remote data goes through the data-fetching layer, not ad hoc `useState`
+- [ ] No duplicated state that can drift out of sync
+- [ ] Async race conditions and stale responses handled (cancellation or request IDs)
+
+### Performance
+
+- [ ] `memo`, `useMemo`, and `useCallback` are justified, not reflexive
+- [ ] Large lists are virtualized and heavy routes are code-split 
+- [ ] No obvious unnecessary re-renders introduced by new context or props
+- [ ] Bundle impact considered for new dependencies
+
+### Accessibility
+
+- [ ] Interactive elements are real buttons or links, keyboard reachable, with visible focus
+- [ ] Every input has an associated label, and errors are announced[6]
+- [ ] Images have appropriate `alt` text
+- [ ] Color contrast meets WCAG AA and color is not the only signal
+
+### Security
+
+- [ ] No secrets, API keys, or tokens in the diff[5]
+- [ ] User input is validated and sanitized; no unsanitized `dangerouslySetInnerHTML` 
+- [ ] External links use `rel="noopener noreferrer"` when opening a new tab
+- [ ] No sensitive logic that belongs server-side 
+
+### Tests and Maintainability
+
+- [ ] New behavior has tests, including failure paths[7]
+- [ ] Tests query by role and accessible name rather than implementation details
+- [ ] No dead code, unused imports, or commented-out blocks 
+- [ ] Naming follows team conventions and reads clearly[2]
+- [ ] No unnecessary new dependencies[5]
+
+### Review Etiquette
+
+- [ ] Feedback is labeled: blocker, suggestion, or nit[7]
+- [ ] Comments explain the reasoning, not just the preference
+- [ ] Approval is explicit, and unresolved threads are closed before merge 
+
+## 15. Review Process Rules
+
+- First review response within one business day; aim for same-day on small PRs[1]
+- Reviewers check five things every time: correctness, security, performance, test coverage, and convention alignment[1]
+- Authors respond to every comment, either with a change or a reasoned reply
+- A PR needs one approving review plus green CI before merge; two approvals for anything touching auth, payments, or shared infrastructure
+- Use `CODEOWNERS` so the right reviewer is requested automatically[1]
+- Treat automated checks as required status checks, not suggestions[1]
+
+These sections drop directly into the earlier template as Sections 13 through 15. If you want, I can merge the whole thing into a single `CONTRIBUTING.md`-style document.
+
+การอ้างอิง:
+[1] Optimizing Pull Request Workflows and Practices https://learn.github.com/product-guides/github-enterprise/succeed-long-term/optimizing-pull-request-workflows-and-practices
+[2] Code Review Best Practices | IBM https://www.ibm.com/think/topics/code-review-best-practices
+[3] Pull Request Best Practices: Size, Scope and Review Velocity https://moderngitacademy.com/github/pull-requests/pr-best-practices/
+[4] Code Review Checklist for React PRs | Staffcoder https://www.staffcoder.com/blog/react-pr-code-review-checklist
+[5] Pull Request Best Practices: A Complete Guide (2026) https://www.deployhq.com/blog/the-perfect-pull-request-best-practices-for-collaborative-development
+[6] React Code Review Checklist: 12 Rules | Revix AI https://www.revix.ai/checklists/react
+[7] Essential Pull Request Review Practices for Software Engineers https://milandawijekoon.com/blog/essential-pull-request-review-practices-for-software-engineers/
+[8] 8-Point Pull Request Review Checklist for 2026 https://loupe.ac/blog/pull-request-review-checklist
+[9] Pull Request Review Best Practices: Effective Code Review https://www.shunku.net/blog/pull-request-review-best-practices/
+[10] The React Code Review Checklist Engineers Actually Use https://codemouse.ai/blog/react-code-review-checklist
+[11] Pull Request Best Practices: Checklist, Template, and Review Tips https://kodus.io/en/best-practices-for-pull-requests/
+[12] React Code Review Checklist https://guidelines.ryanharrison.co.uk/frameworks/react/react-code-review/
+[13] Fundamental https://bestpractice.unisbadri.com/en/pull_or_merge_request/fundamental/
+[14] Pull Request Checklist: Author & Reviewer Template (2026) https://gitmore.io/resources/checklists/pull-request-checklist
+[15] GitHub Pull Request Best Practices Worth Following and a Few Worth Ignoring https://goodcatch.dev/blog/github-pull-request-best-practices-worth-following-and-a-few-worth-ignoring

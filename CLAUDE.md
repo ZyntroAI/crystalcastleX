@@ -440,3 +440,40 @@ Claude จะมีแนวโน้มทำเพิ่มให้เอง 
 
 นี่คือแนวคิดที่ทีม Platform Engineering หลายทีมใช้จริง: ให้ CLAUDE.md เป็น "Engineering Constitution" ของโปรเจกต์ แล้วปล่อยให้ Claude Code ทำงานภายใต้กฎนั้นเสมอ.
 
+# CrystalCastle X — Engineering Constitution
+
+Mandatory rules for all AI agents and contributors. Treat violations as defects.
+
+## Stack & Architecture
+- **Backend:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2.x (`AsyncSession`), PostgreSQL, Redis. Async-first, DI, Repository Pattern. No global mutable state, circular imports, or unjustified raw SQL.
+- **Frontend:** React, TypeScript (strict), Vite, TanStack Query. Feature-based structure and component composition.
+
+## Non-Negotiable Coding Rules
+- **Python:** Full type hints, docstrings on public APIs, Ruff clean. Forbidden: `Any` (use `object`, generics, or explicit unions), `print()`, bare `except:`.
+- **TypeScript:** `strict: true`, explicit return types on exported functions. Forbidden: `any`, `@ts-ignore` (use `@ts-expect-error` with issue link only if justified).
+
+## Testing & Coverage
+- Every feature requires: unit, integration, and regression tests. UI features require Playwright; critical APIs require k6 with setup/teardown and data cleanup.
+- Coverage gate: **>= 80%** hard block, **>= 90%** target.
+- Latency targets: Read P95 < 500ms / P99 < 1000ms; Write/Auth budgets defined per route; error rate < 1%.
+
+## Security & Database
+- JWT auth + RBAC + secret manager/env/GitHub Secrets. Never log secrets or plaintext passwords.
+- Alembic migrations must implement both `upgrade()` and `downgrade()` and include index/FK/query review notes.
+- Cleanup endpoints: allowed only in `local`, `dev`, `test` (disabled in `production`); require auth, cleanup token, rate limit, distributed lock, and audit log.
+
+## Observability & Delivery
+- JSON structured logs with `request_id`, `trace_id`, `span_id` (no `print()`).
+- OpenTelemetry OTLP export with `service.name`, `environment`, `service.version`, `git.commit.sha`.
+- Health endpoints: `GET /health` (liveness), `GET /ready` (readiness + DB/Redis check).
+- Helm deploys must use `--atomic --wait` with automated rollback triggers.
+
+## Definition of Done (AI Agent Checklist)
+Before finishing any feature, verify all 7 items:
+1. Implemented (types, DI, repo, migration if needed)
+2. Tested (unit/integration/regression + e2e/k6 if applicable)
+3. Observable (spans, metrics, structured JSON logs)
+4. Secure (authz, validation, no secret leaks)
+5. Deployable (Docker/K8s probes, CI-compatible)
+6. Recoverable (rollback path + cleanup logic)
+7. Documented (README, API docs, ADR if architectural)

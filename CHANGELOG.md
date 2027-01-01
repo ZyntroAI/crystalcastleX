@@ -1,5 +1,9 @@
 ## [1.5.36](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.35...v1.5.36) (2026-10-12)
 
+## 2027-01-01 — PR #96: Bump aquasecurity/trivy-action from 0.30.0 to 0.36.0 in /.github/workflows in the github_actions group across 1 directory (@dependabot[bot])
+- Merge commit: `ca23a6ac688cf1447d008fb2b21db6a5982b1554`
+
+
 ## [1.5.35](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.34...v1.5.35) (2026-10-12)
 
 ## [1.5.34](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.33...v1.5.34) (2026-10-12)

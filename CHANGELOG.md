@@ -1,5 +1,9 @@
 ## [0.1.2](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.1...v0.1.2) (2027-01-01)
 
+## 2027-01-01 — PR #109: Update package.json (@zyntromedia)
+- Merge commit: `4a8d2d556e88fb72d3a524e63e6c194cc57334d0`
+
+
 ## [0.1.1](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.0...v0.1.1) (2027-01-01)
 
 ## [0.1.0](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.36...v0.1.0) (2027-01-01)

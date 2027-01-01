@@ -1,5 +1,9 @@
 ## [1.5.36](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.35...v1.5.36) (2026-10-12)
 
+## 2027-01-01 — PR #103: Create pyproject.toml (@zyntromedia)
+- Merge commit: `4a718bd777918defc651cd5b17e2166c96a01705`
+
+
 ## [1.5.35](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.34...v1.5.35) (2026-10-12)
 
 ## [1.5.34](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.33...v1.5.34) (2026-10-12)

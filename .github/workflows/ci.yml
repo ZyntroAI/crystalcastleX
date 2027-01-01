@@ -203,3 +203,75 @@ jobs:
           echo "✅ Image built: ${{ steps.meta.outputs.tags }}"
           echo "🔖 SHA: ${{ github.sha }}"
           echo "🏷️ Ref: ${{ github.ref_name }}"
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    name: Monorepo Lint, Typecheck, Test & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    env:
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+      TURBO_TEAM: ${{ vars.TURBO_TEAM }}
+      # หากทีมเปิด signature verification ใน turbo.json ให้เพิ่ม secret นี้ด้วย:
+      # TURBO_REMOTE_CACHE_SIGNATURE_KEY: ${{ secrets.TURBO_REMOTE_CACHE_SIGNATURE_KEY }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js & pnpm cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Verify Turbo Remote Cache credentials
+        run: |
+          if [ -z "${TURBO_TOKEN:-}" ] || [ -z "${TURBO_TEAM:-}" ]; then
+            echo "::notice::TURBO_TOKEN or TURBO_TEAM not set; running Turborepo with local cache only."
+          fi
+
+      - name: Typecheck & Lint (Remote Cache)
+        run: |
+          pnpm turbo run typecheck lint --filter=@repo/web... --continue
+
+      - name: Unit Tests (Remote Cache)
+        env:
+          CI: "true"
+        run: |
+          pnpm turbo run test --filter=@repo/web...
+
+      - name: Build Next.js / React apps (Remote Cache)
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_APP_ENV: ci
+        run: |
+          pnpm turbo run build --filter=@repo/web...
+

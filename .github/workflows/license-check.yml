@@ -1,27 +1,98 @@
-# .github/workflows/license-check.yml
 name: License Path Check
 
 on:
   pull_request:
     paths:
-      - '**LICENSE*'
-      - 'docs/license/**'
-      - 'frontend/license/**'
+      - "**LICENSE*"
+      - "**license*"
+      - "docs/license/**"
+      - "frontend/license/**"
+      - "Frontend/license/**"
+  workflow_dispatch:
+
+concurrency:
+  group: license-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   license-check:
+    name: Verify License Placement
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Verify license placement
+        shell: bash
         run: |
-          if [ ! -f LICENSE ]; then
-            echo "❌ Root LICENSE file missing"
-            exit 1
-          fi
-          if [ -f frontend/LICENSE ]; then
-            echo "❌ LICENSE must not be inside frontend/"
-            exit 1
-          fi
-          echo "✅ License placement verified"
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import sys
+
+          root = pathlib.Path(".")
+          errors = []
+          warnings = []
+
+          # 1. ต้องมี LICENSE ที่ root
+          root_license = root / "LICENSE"
+          if not root_license.is_file():
+              errors.append("Root LICENSE file is missing.")
+
+          # 2. ห้ามมี LICENSE ซ้ำใน frontend/ หรือ Frontend/
+          for candidate in (
+              root / "frontend" / "LICENSE",
+              root / "Frontend" / "LICENSE",
+          ):
+              if candidate.exists():
+                  errors.append(f"LICENSE must not be placed inside {candidate.parent}/.")
+
+          # 3. ค้นหาไฟล์ LICENSE* อื่น ๆ นอก root (ข้าม .git, node_modules, .venv)
+          skip_dirs = {".git", "node_modules", ".venv", "venv", ".next", "dist", "build"}
+          extra_licenses = []
+          for dirpath, dirnames, filenames in os.walk(root):
+              dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+              rel_dir = pathlib.Path(dirpath)
+              if rel_dir == root:
+                  continue
+              for name in filenames:
+                  lower = name.lower()
+                  if lower.startswith("license") and not lower.endswith(".md"):
+                      extra_licenses.append(str(rel_dir / name))
+
+          if extra_licenses:
+              warnings.append(
+                  "Found non-markdown LICENSE-like files outside root: "
+                  + ", ".join(sorted(extra_licenses))
+              )
+
+          for w in warnings:
+              print(f"::warning::{w}")
+          for e in errors:
+              print(f"::error::{e}")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              lines = [
+                  "### License Path Check",
+                  "",
+                  f"- Root `LICENSE`: {'present' if root_license.is_file() else 'MISSING'}",
+                  f"- Extra license files (warnings): {len(extra_licenses)}",
+                  f"- Status: {'FAILED' if errors else 'PASSED'}",
+              ]
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(lines) + "\n")
+
+          if errors:
+              sys.exit(1)
+
+          print("License placement verified.")
+          PY

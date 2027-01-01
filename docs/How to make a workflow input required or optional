@@ -1,0 +1,129 @@
+How to make a workflow input required or optional
+
+Set `required: true` to make an input mandatory and `required: false` to allow it to be skipped. The field is optional by default if you omit `required`.[1]
+
+## Required Input
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version, for example 1.2.3'
+        required: true
+        type: string
+```
+
+GitHub blocks submission until the field is filled in.
+
+## Optional Input
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build without pushing the image'
+        required: false
+        default: true
+        type: boolean
+```
+
+Optional inputs should usually have a `default`, otherwise they arrive as an empty string or `false`.
+
+## Mixed Form
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version'
+        required: true
+        type: string
+
+      environment:
+        description: 'Target environment'
+        required: true
+        type: choice
+        options:
+          - staging
+          - production
+
+      dry_run:
+        description: 'Skip the push step'
+        required: false
+        default: false
+        type: boolean
+
+      notes:
+        description: 'Optional release notes'
+        required: false
+        type: string
+```
+
+## Supported Types
+
+- `string` — free text
+- `boolean` — checkbox, values are `true` or `false`
+- `choice` — dropdown from `options`
+- `environment` — environment selector
+
+## Using the Values
+
+In modern workflows, read inputs from the `inputs` context:
+
+```yaml
+      - name: Show inputs
+        run: |
+          echo "Version: ${{ inputs.version }}"
+          echo "Dry run: ${{ inputs.dry_run }}"
+```
+
+The `inputs` context preserves the declared type, so a boolean stays a boolean. The older `github.event.inputs` context converts every value to a string, so `false` becomes `"false"`:
+
+```yaml
+${{ github.event.inputs.dry_run }}
+```
+
+Prefer `inputs.*` for new workflows.
+
+## Conditional Steps
+
+Use the input directly in an `if`:
+
+```yaml
+      - name: Push image
+        if: ${{ !inputs.dry_run }}
+        run: docker push "$IMAGE_NAME:${{ inputs.version }}"
+```
+
+For a string input, check whether it was provided:
+
+```yaml
+      - name: Publish release notes
+        if: ${{ inputs.notes != '' }}
+        run: echo "${{ inputs.notes }}"
+```
+
+## Required Inputs in the UI
+
+When `required: true` is set, the **Run workflow** form marks the field as required and won't start the run until it has a value . Required inputs still need a default if you want the form prefilled, but a default does not make the input optional.
+
+## Required Does Not Validate Format
+
+`required: true` only checks that something was entered. It does not verify the value is a valid semver, a real branch, or an allowed string. Add a validation step for that:
+
+```yaml
+      - name: Validate version
+        run: |
+          if ! [[ "${{ inputs.version }}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Version must look like 1.2.3" >&2
+            exit 1
+          fi
+```
+
+For a version input, `required: true` plus a regex check gives you both a mandatory field and a correctly formatted value.
+
+การอ้างอิง:
+[1] Configure a GitHub Actions workflow - Training | Microsoft Learn https://learn.microsoft.com/en-us/training/modules/github-actions-automate-tasks/2c-configure-github-actions-workflow

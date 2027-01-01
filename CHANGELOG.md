@@ -1,3 +1,5 @@
+## [0.1.17](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.16...v0.1.17) (2027-01-01)
+
 ## [0.1.16](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.15...v0.1.16) (2027-01-01)
 
 ## [0.1.15](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.14...v0.1.15) (2027-01-01)
@@ -127,10 +129,4 @@
 ### Bug Fixes
 
 * **knowledge-base:** repair corrupted filenames and add JSX vs TSX guide ([#10](https://github.com/ZyntroAI/crystalcastleX/issues/10)) ([a102b7f](https://github.com/ZyntroAI/crystalcastleX/commit/a102b7f8ed58e38cf34302f8702a0eea85a8d37c))
-
-## PR #119
-- Title: Create .github/workflows/release-draft.yml
-- Author: zyntromedia
-- Status: closed
-- Updated: Fri Jan  1 19:28:45 UTC 2027
 

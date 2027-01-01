@@ -1,0 +1,176 @@
+How to cache dependencies to speed up jobs
+
+The simplest approach is `actions/setup-node` with `cache: 'npm'`. It restores npm's global cache automatically and keys it from your lockfile .
+
+## Recommended: setup-node
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run check
+```
+
+This caches the npm download cache, not `node_modules`. `npm ci` still runs, but packages are restored from the local cache instead of downloaded again.[1]
+
+## Monorepo or Custom Lockfile Path
+
+```yaml
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            apps/web/package-lock.json
+            packages/ui/package-lock.json
+```
+
+Use this when the lockfile isn't at the repository root or when you have multiple lockfiles.
+
+## pnpm
+
+Install pnpm before `setup-node` so the cache step can find it:
+
+```yaml
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'pnpm'
+
+      - run: pnpm install --frozen-lockfile
+```
+
+For Yarn, use `cache: 'yarn'` and commit `yarn.lock`.
+
+## Manual Cache with actions/cache
+
+Use this when you need control over paths or keys:
+
+```yaml
+      - name: Cache npm downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - run: npm ci
+```
+
+- `key` changes whenever `package-lock.json` changes, creating a fresh cache.[2]
+- `restore-keys` allows a partial fallback when no exact key exists. The most recent matching cache is restored.
+- Including `runner.os` prevents Linux and macOS caches from mixing.
+
+## Cache Build Outputs
+
+Caching `dist` or framework build caches can help, but be careful:
+
+```yaml
+      - name: Cache Vite build
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.vite
+          key: ${{ runner.os }}-vite-${{ hashFiles('**/package-lock.json') }}-${{ hashFiles('src/**') }}
+          restore-keys: |
+            ${{ runner.os }}-vite-${{ hashFiles('**/package-lock.json') }}-
+```
+
+Include source files in the key when the cached output depends on them, otherwise stale artifacts get reused.
+
+## Do Not Cache node_modules
+
+Avoid this:
+
+```yaml
+path: node_modules
+```
+
+Reasons:
+
+- Native modules may be tied to a specific OS, architecture, or Node version.
+- The cache can become inconsistent after dependency changes.
+- Restored `node_modules` can hide missing lockfile entries.
+- Cache size grows quickly.
+
+Caching the package manager's download directory is safer and still delivers most of the speedup.
+
+## Cache Scope and Eviction
+
+- Caches are scoped by branch. A feature branch can restore caches from its base branch and the default branch.
+- A cache created on a feature branch is not available to the default branch or sibling branches.
+- Cache entries are immutable. Changing the key creates a new entry; the old one remains until evicted.
+- Repository caches have a total size limit, and entries not accessed recently are evicted.
+- Pull request caches from forks are scoped to the PR and cannot be used to poison the base branch.
+
+## Separate Restore and Save
+
+For more control, split the cache steps:
+
+```yaml
+      - name: Restore npm cache
+        id: npm-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('**/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
+
+      - run: npm ci
+
+      - name: Save npm cache
+        if: steps.npm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.npm
+          key: ${{ steps.npm-cache.outputs.cache-primary-key }}
+```
+
+This is useful when you only want to save the cache after tests pass.
+
+## Verify the Cache Works
+
+Look for these lines in the job log:
+
+- `Cache restored from key: ...` — hit.
+- `Cache not found for input keys: ...` — miss, followed by a save after the job.
+- `Post job cleanup` — the save step running.
+
+If every run misses, confirm the lockfile path in `cache-dependency-path` and check that `package-lock.json` is committed.
+
+## Expected Gains
+
+Cold installs for a medium React project often take 60–120 seconds. With a warm npm cache, `npm ci` typically drops to 20–40 seconds. The exact gain depends on dependency count and network speed.
+
+Use `cache: 'npm'` first. Add manual caching only for expensive build tools or monorepo packages that `setup-node` doesn't cover.
+
+การอ้างอิง:
+[1] setup-node/docs/advanced-usage.md at main · actions/setup-node https://github.com/actions/setup-node/blob/main/docs/advanced-usage.md
+[2] Dependency caching reference - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching
+[3] cache/caching-strategies.md at main · actions/cache https://github.com/actions/cache/blob/main/caching-strategies.md
+[4] Building and testing Node.js - GitHub Enterprise Cloud Docs https://docs.github.com/en/enterprise-cloud@latest/actions/tutorials/build-and-test-code/nodejs?learn=continuous_integration
+[5] Dependency caching reference https://docs.github.com/api/article?pathname=/en/actions/reference/workflows-and-actions/dependency-caching
+[6] setup-node/README.md at main · actions/setup-node · GitHub https://github.com/actions/setup-node/blob/main/README.md
+[7] Caching dependencies in GitHub Actions: actions/cache guide https://runs-on.com/github-actions/caching-dependencies/
+[8] docs.github.com · api · articleGitHub Docs https://docs.github.com/api/article/body?pathname=/en/actions/reference/workflows-and-actions/dependency-caching
+[9] Setup Node.js environment · Actions · GitHub Marketplace https://github.com/marketplace/actions/setup-node-js-environment
+[10] Кэширование зависимостей для ускорения рабочих процессов - Документация по GitHub https://docs.github.com/ru/actions/writing-workflows/choosing-what-your-workflow-does/caching-dependencies-to-speed-up-workflows?hmsr=joyk.com
+[11] GitHub - actions/cache: Cache dependencies and build outputs in GitHub Actions https://github.com/actions/cache
+[12] Building and testing Node.js - GitHub Docs https://docs.github.com/ko/actions/how-tos/writing-workflows/building-and-testing/building-and-testing-nodejs
+[13] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/actions/tutorials/build-and-test-code/nodejs

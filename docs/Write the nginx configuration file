@@ -1,0 +1,79 @@
+Write the nginx configuration file
+
+The `nginx.conf` is written and updated for the container setup. It serves the Vite build on port 8080, includes a health endpoint, uses explicit caching rules, and handles client-side routes.
+
+```nginx
+server {
+    listen 8080;
+    server_name _;
+
+    root /usr/share/nginx/html;
+    index index.html;
+
+    server_tokens off;
+
+    gzip on;
+    gzip_vary on;
+    gzip_min_length 1024;
+    gzip_types
+        text/plain
+        text/css
+        application/javascript
+        application/json
+        application/xml
+        image/svg+xml;
+
+    # Health probe for Docker and load balancers.
+    location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok\n";
+    }
+
+    # Never cache the HTML entry point, so new deploys are picked up.
+    location = /index.html {
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    # Fingerprinted Vite assets can be cached forever.
+    location /assets/ {
+        try_files $uri =404;
+        access_log off;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+
+    # Client-side routing fallback.
+    location / {
+        try_files $uri $uri/ /index.html;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    }
+}
+```
+
+## How It Works
+
+- `/healthz` returns a small plain-text response for the Docker `HEALTHCHECK` without touching the SPA.
+- `/assets/` serves hashed Vite bundles with a one-year immutable cache and returns a real 404 for missing files.[1]
+- Everything else falls back to `index.html` so deep links like `/dashboard` survive a refresh.[1]
+- The HTML entry point is marked `no-cache`, while hashed assets are cached long-term, which is the standard split for static SPAs .
+- `server_tokens off` hides the nginx version from responses.
+
+The security headers are repeated in each location because nginx does not inherit `add_header` directives into a location that defines its own headers.
+
+Place the file at the project root next to the `Dockerfile`; the runtime stage copies it to `/etc/nginx/conf.d/default.conf`. To validate it locally:
+
+```bash
+docker run --rm -v "$PWD/nginx.conf:/etc/nginx/conf.d/default.conf:ro" \
+  nginxinc/nginx-unprivileged:1.29-alpine nginx -t
+```
+
+การอ้างอิง:
+[1] nginx try_files: SPA Fallback, 404s and a Port Trap https://techwebmagazine.com/articles/nginx-try-files

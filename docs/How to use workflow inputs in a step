@@ -1,0 +1,154 @@
+How to use workflow inputs in a step
+
+Workflow inputs are available through the `inputs` context and can be used in `run`, `env`, `if`, `with`, and job-level settings.
+
+## Declare the Inputs
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version'
+        required: true
+        type: string
+      dry_run:
+        description: 'Skip the push'
+        required: false
+        default: false
+        type: boolean
+```
+
+## Use in a Shell Step
+
+Pass the input through `env` instead of interpolating it directly into the script:
+
+```yaml
+      - name: Show version
+        env:
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          echo "Version: $VERSION"
+          echo "Dry run: $DRY_RUN"
+```
+
+Shell variables are safer than embedding `${{ inputs.version }}` inside `run`, because a crafted value could otherwise inject commands.
+
+## Use in an Action Input
+
+```yaml
+      - name: Build image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: ${{ !inputs.dry_run }}
+          tags: ghcr.io/${{ github.repository }}:${{ inputs.version }}
+```
+
+Action inputs can reference `inputs.*` directly.
+
+## Use in a Conditional Step
+
+```yaml
+      - name: Push image
+        if: ${{ !inputs.dry_run }}
+        run: docker push "$IMAGE_NAME:${{ inputs.version }}"
+```
+
+For a boolean input, the value is already a boolean, so no string comparison is needed.
+
+For an optional string:
+
+```yaml
+      - name: Publish notes
+        if: ${{ inputs.notes != '' }}
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: echo "$NOTES"
+```
+
+## Validate Before Using
+
+```yaml
+      - name: Validate version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid version: $VERSION" >&2
+            exit 1
+          fi
+```
+
+## Use at Job Level
+
+Inputs can drive job-level `if` and `env`:
+
+```yaml
+jobs:
+  deploy:
+    if: ${{ inputs.environment == 'production' }}
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - run: echo "Deploying $RELEASE_VERSION"
+```
+
+## Inputs in a Matrix
+
+Choice inputs can drive a job matrix:
+
+```yaml
+on:
+  workflow_dispatch:
+    inputs:
+      node_version:
+        description: 'Node version'
+        required: true
+        type: choice
+        options:
+          - '22'
+          - '24'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: ['${{ inputs.node_version }}']
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+```
+
+## Inputs Context vs Event Inputs
+
+- `${{ inputs.version }}` preserves the declared type, so booleans stay booleans and choice values stay strings.[1]
+- `${{ github.event.inputs.version }}` always returns strings, so `false` becomes `"false"`.
+- Prefer `inputs.*` for new workflows.
+
+## Common Mistake
+
+Do not do this with untrusted text:
+
+```yaml
+run: echo "${{ inputs.version }}"
+```
+
+Use an environment variable instead:
+
+```yaml
+env:
+  VERSION: ${{ inputs.version }}
+run: echo "$VERSION"
+```
+
+That prevents shell metacharacters in the input from being interpreted as commands.
+
+Inputs are only populated for `workflow_dispatch` and reusable workflow calls, so confirm the workflow is triggered by one of those events before reading them .
+
+การอ้างอิง:
+[1] Triggering a workflow - GitHub Docs https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow

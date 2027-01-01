@@ -1,0 +1,139 @@
+Handle unauthorized errors when pulling images
+
+Unauthorized pull errors usually come from stale credentials, a missing or expired token, or a package that isn't actually accessible to the account you're using.[1]
+
+## Diagnose by Error Message
+
+| Error | Likely cause | Fix |
+|---|---|---|
+| `unauthorized` on a public image | Stale or expired credentials in Docker config | `docker logout ghcr.io` and pull anonymously [2] |
+| `unauthorized` on a private image | Not logged in, or no token | Log in with a classic PAT that has `read:packages` |
+| `denied: denied` | Token lacks package access, wrong account, or org SSO not authorized | Check token scopes and package access |
+| `pull access denied` | Wrong image path, missing tag, or private package | Verify the exact lowercase path and tag |
+| `unauthorized: incorrect username or password` | Using an account password instead of a token | Use a PAT with `--password-stdin` |
+
+## Case 1: Public Image Fails
+
+Docker may be sending saved credentials for `ghcr.io`, and GHCR rejects them instead of falling back to anonymous access.[2]
+
+```bash
+docker logout ghcr.io
+docker pull ghcr.io/<owner>/<repo>:<tag>
+```
+
+If it still fails, confirm the package visibility is truly **Public** in **Package settings**, not just the repository.
+
+## Case 2: Private Image Fails Locally
+
+Log in with a classic PAT that has `read:packages`:
+
+```bash
+export GHCR_TOKEN="ghp_your_token"
+echo "$GHCR_TOKEN" | docker login ghcr.io -u your-username --password-stdin
+docker pull ghcr.io/<owner>/<repo>:<tag>
+```
+
+Check these in order:
+
+- The token hasn't expired
+- It has `read:packages`
+- It has `repo` if the package is linked to a private repository
+- The organization has approved the token if SAML SSO is enabled
+- Your account has access to the package
+
+## Case 3: Private Image Fails in GitHub Actions
+
+For an image in the same repository, use `GITHUB_TOKEN`:
+
+```yaml
+    permissions:
+      contents: read
+      packages: read
+```
+
+```yaml
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+```
+
+For an image in a different private repository, `GITHUB_TOKEN` won't have access. Store a classic PAT as a secret and use it instead:
+
+```yaml
+          password: ${{ secrets.GHCR_TOKEN }}
+```
+
+Forked pull requests receive a read-only token and no access to repository secrets, so cross-repo private pulls from fork PRs generally cannot work without a separate trusted workflow.
+
+## Case 4: Kubernetes Fails to Pull
+
+The pull secret must exist in the same namespace as the pod:
+
+```bash
+kubectl create secret docker-registry ghcr-auth \
+  --docker-server=ghcr.io \
+  --docker-username=<username> \
+  --docker-password=<token> \
+  -n <namespace>
+```
+
+Then reference it:
+
+```yaml
+spec:
+  imagePullSecrets:
+    - name: ghcr-auth
+```
+
+If the token was rotated, recreate the secret; Kubernetes does not update it automatically.
+
+## Case 5: Docker Compose Fails
+
+Compose uses the same Docker credential store. Log in on the machine running the deploy:
+
+```bash
+docker logout ghcr.io
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+docker compose pull
+```
+
+For a server, log in as the user that runs the Compose stack, not your local desktop account.
+
+## Quick Verification Sequence
+
+```bash
+docker logout ghcr.io
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+docker pull ghcr.io/<owner>/<repo>:<tag>
+```
+
+If the pull succeeds after logout on a public image, the problem was stale credentials. If it succeeds only after login, the image is private or your account lacked anonymous access.
+
+## Other Common Causes
+
+- The image path has uppercase letters; GHCR paths must be lowercase.
+- The tag doesn't exist, even though the repository does.
+- The package is not linked to the repository, which affects `GITHUB_TOKEN` publishing and access inheritance .
+- A CI runner is using a cached or expired login from an earlier job.
+- An organization policy restricts package visibility or member token access.
+
+If you share the exact error text, I can narrow it to the specific cause.
+
+การอ้างอิง:
+[1] GitHub Container Registry (GHCR) Authentication | Midokura AIsware https://docs.midokura.com/docs/v25.1.6/service-operator/GHCR_AUTHENTICATION
+[2] Public returns "authentication required" ?? · community · Discussion #211829 https://github.com/orgs/community/discussions/211829
+[3] docker - Unable to pull image from GitHub Container Registry (GHCR) - Stack Overflow https://stackoverflow.com/questions/74656167/unable-to-pull-image-from-github-container-registry-ghcr
+[4] Fixing GHCR Unauthorized Errors When Docker Pull Fails https://yesnotes.net/articles/fixing-ghcr-unauthorized-errors-when-docker-pull-fails.html
+[5] Docker: pull access denied for X, repository does not exist or may require 'docker login' https://jsondevtools.org/errors/docker-pull-access-denied.html
+[6] Can't pull docker image from GitHub Packages registry from GitHub ... https://github.com/orgs/community/discussions/45981
+[7] buncha.ai/docs/tunnel-agent.md at main · boristsr/buncha.ai https://github.com/boristsr/buncha.ai/blob/main/docs/tunnel-agent.md
+[8] Authorizing GitHub Container Registry https://www.andrewhoog.com/posts/authorizing-github-container-registry/
+[9] Troubleshooting Guide https://raw.githubusercontent.com/malpanez/ansible-devcontainer-vscode/main/docs/TROUBLESHOOTING.md
+[10] blog/posts/2026-02-08-how-to-fix-docker-unauthorized-authentication-required-pull-errors/README.md at master · OneUptime/blog https://github.com/OneUptime/blog/blob/master/posts/2026-02-08-how-to-fix-docker-unauthorized-authentication-required-pull-errors/README.md
+[11] claude-skills-deploy/docs/troubleshooting.md at main · Streamlinity/claude-skills-deploy https://github.com/Streamlinity/claude-skills-deploy/blob/main/docs/troubleshooting.md
+[12] github - Failed to pull image from private GHCR repo - Stack Overflow https://stackoverflow.com/questions/78284230/failed-to-pull-image-from-private-ghcr-repo
+[13] [Bug]: Unable to use GitHub registry with Docker image resources · Issue #4604 · coollabsio/coolify https://github.com/coollabsio/coolify/issues/4604
+[14] Using Docker image from Github registry is unauthorized - Stack Overflow https://stackoverflow.com/questions/66159042/using-docker-image-from-github-registry-is-unauthorized

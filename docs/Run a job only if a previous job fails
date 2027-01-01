@@ -1,0 +1,170 @@
+Run a job only if a previous job fails
+
+Add `needs:` plus `if: failure()`. A dependent job normally requires the previous job to succeed, but `failure()` overrides that default and runs the job when an ancestor fails.[1]
+
+## Run Only After a Failure
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm test
+
+  notify:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send failure notification
+        run: ./scripts/notify-failure.sh
+```
+
+If `test` succeeds, `notify` is skipped. If `test` fails, `notify` runs.
+
+## Multiple Prerequisites
+
+```yaml
+  notify:
+    needs: [lint, typecheck, test, build]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/notify-failure.sh
+```
+
+`failure()` returns true if any ancestor job in the dependency chain fails. The notification job runs once, not once per failed job.[1]
+
+## Check a Specific Job Result
+
+```yaml
+  notify:
+    needs: test
+    if: needs.test.result == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Tests failed"
+```
+
+Useful when several dependencies exist and you only care about one:
+
+```yaml
+  rollback:
+    needs: [build, deploy]
+    if: needs.deploy.result == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/rollback.sh
+```
+
+Possible results include `success`, `failure`, `cancelled`, and `skipped`.
+
+## Failure Plus a Branch Condition
+
+```yaml
+  alert:
+    needs: test
+    if: failure() && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/alert.sh
+```
+
+Keep `failure()` in the expression. Any `if` without a status check function gets an implicit `success()` check, so `if: github.ref == 'refs/heads/main'` alone runs only after a successful prerequisite.
+
+## Cleanup That Always Runs
+
+Use `!cancelled()` for cleanup that should run after success or failure but not after cancellation:
+
+```yaml
+  cleanup:
+    needs: [test, deploy]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/cleanup.sh
+```
+
+`always()` also runs after cancellation, which can leave a workflow stuck or perform cleanup when it isn't safe. Prefer `!cancelled()` unless you specifically need cancellation handling.[2]
+
+## Cancellation-Specific Job
+
+```yaml
+  on-cancel:
+    needs: deploy
+    if: cancelled()
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/cleanup-cancelled-deploy.sh
+```
+
+## Capture Logs on Failure
+
+```yaml
+  debug:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-*
+          path: results
+          merge-multiple: true
+
+      - name: Upload failure bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-logs
+          path: |
+            results/
+            logs/
+```
+
+This is useful for Playwright traces, screenshots, or server logs. The failure job can collect diagnostics without rerunning the tests.
+
+## Step-Level Failure
+
+Inside a single job, use `if: failure()` on a step:
+
+```yaml
+    steps:
+      - run: npm test
+
+      - name: Upload coverage on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+```
+
+This runs only when an earlier step in the same job failed.
+
+## Common Mistakes
+
+- Omitting `needs:`, which lets the failure job run immediately instead of waiting.
+- Using only `if: github.ref == ...` and forgetting `failure()`, which keeps the implicit success requirement.
+- Using `always()` for notifications, causing alerts on cancelled runs too.
+- Expecting a failure job to see environment variables written by the failed job; each job gets a fresh runner.
+- Referencing `needs.test.outputs.x` when `test` failed before producing that output; it will be empty.
+
+A robust pattern is a `notify` job with `needs: [lint, typecheck, test, build]` and `if: failure()`, plus a separate cleanup job using `if: ${{ !cancelled() }}`.
+
+การอ้างอิง:
+[1] Evaluate expressions in workflows and actions - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/expressions
+[2] Troubleshooting workflows - GitHub Docs https://docs.github.com/en/actions/how-tos/troubleshoot-workflows
+[3] Using jobs in a workflow - GitHub Docs https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs
+[4] Evaluate expressions in workflows and actions https://docs.github.com/api/article/body?pathname=/en/enterprise-cloud@latest/actions/reference/workflows-and-actions/expressions
+[5] Evaluate expressions in workflows and actions - GitHub Enterprise Server 3.17 Docs https://docs.github.com/en/enterprise-server@3.17/actions/reference/workflows-and-actions/expressions
+[6] Evaluate expressions in workflows and actions - GitHub Docs https://docs-internal.github.com/en/enterprise-server@3.18/actions/reference/workflows-and-actions/expressions
+[7] Evaluate expressions in workflows and actions - GitHub Enterprise Server 3.19 Docs https://docs.github.com/en/enterprise-server@3.19/actions/reference/workflows-and-actions/expressions
+[8] Evaluate expressions in workflows and actions - GitHub Enterprise Server 3.16 Docs https://docs.github.com/en/enterprise-server@3.16/actions/reference/workflows-and-actions/expressions
+[9] Expressions - GitHub Docs https://docs.github.com/en/enterprise-server@3.0/actions/learn-github-actions/expressions
+[10] Using jobs in a workflow https://docs.github.com/api/article/body?pathname=/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs
+[11] Using jobs in a workflow https://docs.github.com/api/article/body?pathname=/en/enterprise-cloud@latest/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs
+[12] Workflow syntax for GitHub Actions - GitHub Docs https://docs.github.com/en/actions/reference/workflow-syntax-for-github-actions?text=For+more+information,+see+%22GitHub's+products.%22
+[13] Explore jobs - Training | Microsoft Learn https://learn.microsoft.com/en-us/training/modules/introduction-to-github-actions/7-explore-jobs
+[14] Expressions - GitHub Enterprise Server 3.1 Docs https://docs.github.com/en/enterprise-server@3.1/actions/learn-github-actions/expressions

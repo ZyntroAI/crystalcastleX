@@ -1,0 +1,146 @@
+How to add a timeout to workflow jobs
+
+Add `timeout-minutes` under a job or an individual step. When the limit is exceeded, GitHub cancels the process and marks the job or step failed.[1]
+
+## Job Timeout
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm run check
+```
+
+The entire job, including all steps, must finish within 15 minutes. If it doesn't, the job is cancelled and the remaining steps are skipped.
+
+## Step Timeout
+
+```yaml
+    steps:
+      - name: Install dependencies
+        run: npm ci
+        timeout-minutes: 5
+
+      - name: Run tests
+        run: npm test
+        timeout-minutes: 10
+
+      - name: Build
+        run: npm run build
+        timeout-minutes: 5
+```
+
+A step timeout applies only to that step. If it expires, the step fails, but the job's overall timeout still governs the rest of the run.
+
+## Combine Both
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+        timeout-minutes: 2
+
+      - run: npm ci
+        timeout-minutes: 5
+
+      - run: npm test
+        timeout-minutes: 8
+
+      - run: npm run build
+        timeout-minutes: 5
+```
+
+The job limit is the outer bound. Step limits catch a single hung command earlier and produce a clearer failure.
+
+## Defaults and Limits
+
+- Default job timeout: 360 minutes.
+- Maximum job timeout: 360 minutes.
+- Maximum step timeout: 360 minutes on both GitHub-hosted and self-hosted runners.[1]
+- Values must be positive integers.
+- The timer starts when the job begins running, not while it waits in the queue or for environment approval.
+
+A queued job or one waiting on required reviewers won't consume its timeout.
+
+## Matrix Jobs
+
+Each matrix combination gets its own job and its own timeout:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+
+    steps:
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm test
+```
+
+All three jobs run in parallel, each limited to 15 minutes.
+
+## Timeouts for Deployments
+
+```yaml
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+
+    steps:
+      - run: ./deploy.sh
+        timeout-minutes: 20
+```
+
+Deployments should have a generous job timeout and a tighter step timeout around the actual deploy command. If a cloud CLI or migration hangs, the step fails before the job consumes its full limit.
+
+## What Happens on Timeout
+
+- The runner stops the job's processes.
+- Remaining steps are marked cancelled.
+- The job is marked failed.
+- Logs show that the maximum execution time was exceeded.
+- No automatic retry occurs.
+- Concurrency and environment rules still apply normally.
+
+## Practical Values for a React Project
+
+- Checkout: 2 minutes.
+- `npm ci`: 5–10 minutes.
+- Lint and typecheck: 5 minutes.
+- Unit tests: 10–15 minutes.
+- Build: 5–10 minutes.
+- End-to-end tests: 20–30 minutes.
+- Overall CI job: 20–30 minutes.
+- Deployment job: 30–45 minutes.
+
+Set the job timeout slightly above the sum of expected step durations. This catches hung processes without failing legitimate slow runs.
+
+การอ้างอิง:
+[1] GitHub Actions에 대한 워크플로 구문 - GitHub Enterprise Server 3.21 Docs https://docs.github.com/ko/enterprise-server@3.21/actions/reference/workflows-and-actions/workflow-syntax
+[2] Workflow syntax · Docs · Diffinery https://diffinery.com/docs/actions/workflow-syntax
+[3] Steps syntax reference https://docs.cloudbees.com/docs/cloudbees-unify/latest/workflows/reference/steps-syntax-reference
+[4] Workflow syntax · Docs · Githome https://git.pkgforge.dev/docs/actions/workflow-syntax
+[5] Jobs syntax reference https://docs.cloudbees.com/docs/cloudbees-unify/latest/workflows/reference/jobs-syntax-reference
+[6] Timeout for Jobs and Steps https://notes.kodekloud.com/docs/GitHub-Actions-Certification/GitHub-Actions-Core-Concepts/Timeout-for-Jobs-and-Steps/page.md
+[7] jobs.<job_id>.timeout-minutes https://docs.cloudbees.com/docs/cloudbees-saas-platform/latest/dsl-syntax/jobs-job-id-timeout-minutes
+[8] Custom Steps and Jobs | GitHub Agentic Workflows https://github.github.io/gh-aw/reference/steps-jobs/
+[9] Forgejo Actions | Reference | Forgejo https://forgejo.org/docs/v15.0/user/actions/reference/
+[10] Actions Cheat Sheet https://github.github.io/actions-cheat-sheet/actions-cheat-sheet.pdf
+[11] How Do I Set a Timeout on a Job? https://www.warpbuild.com/answers/how-do-i-set-a-timeout-on-a-github-actions-job

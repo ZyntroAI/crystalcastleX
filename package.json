@@ -3,16 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "main": "./dist/index.js",
+  "module": "./dist/index.mjs",
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "require": "./dist/index.js",
       "import": "./dist/index.mjs",
+      "require": "./dist/index.js",
       "default": "./dist/index.js"
     },
     "./*": {
       "types": "./dist/*.d.ts",
+      "import": "./dist/*.mjs",
       "require": "./dist/*.js",
       "default": "./dist/*.js"
     }
@@ -21,11 +23,15 @@
     "dist"
   ],
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build:types": "tsc -p tsconfig.build.json --emitDeclarationOnly --declaration --declarationMap",
+    "build": "npm run clean && npm run typecheck && npm run build:bundle && npm run build:types",
     "build:bundle": "webpack --mode production",
-    "build": "npm run typecheck && npm run build:bundle && npm run build:types",
-    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+    "build:types": "tsc -p tsconfig.build.json --emitDeclarationOnly --declaration --declarationMap",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\"",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "swc-loader": "^0.2.6",

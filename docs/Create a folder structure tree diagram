@@ -1,0 +1,74 @@
+Create a folder structure tree diagram
+
+Here's the visual tree diagram for the React + TypeScript project, plus a copyable text version.
+
+The layout is feature-first: each feature keeps its components, hooks, and API code together, while genuinely shared UI lives in `components/`.[1]
+
+## Text Version
+
+```text
+react-app/
+├── public/
+│   └── favicon.svg
+├── src/
+│   ├── app/
+│   │   ├── main.tsx
+│   │   ├── App.tsx
+│   │   └── providers.tsx
+│   ├── components/
+│   │   ├── ui/
+│   │   │   ├── Button/
+│   │   │   │   ├── Button.tsx
+│   │   │   │   ├── Button.test.tsx
+│   │   │   │   └── index.ts
+│   │   │   └── Input/
+│   │   └── layout/
+│   │       ├── Header.tsx
+│   │       └── Sidebar.tsx
+│   ├── features/
+│   │   ├── auth/
+│   │   │   ├── components/
+│   │   │   ├── hooks/
+│   │   │   ├── api/
+│   │   │   ├── types.ts
+│   │   │   └── utils.ts
+│   │   └── dashboard/
+│   │       ├── components/
+│   │       ├── hooks/
+│   │       └── api/
+│   ├── hooks/
+│   ├── lib/
+│   │   ├── api-client.ts
+│   │   └── format.ts
+│   ├── styles/
+│   │   ├── globals.css
+│   │   └── tokens.css
+│   ├── types/
+│   └── test/
+│       └── setup.ts
+├── tests/
+│   └── e2e/
+├── .env.example
+├── .prettierignore
+├── eslint.config.mjs
+├── package.json
+├── prettier.config.mjs
+├── tsconfig.json
+├── vite.config.ts
+└── README.md
+```
+
+## Placement Rules
+
+- `app/` holds entry points, routing, and global providers only
+- `components/ui/` holds reusable primitives with no business logic
+- `components/layout/` holds structural shells like headers and sidebars
+- `features/[name]/` owns everything specific to one domain area
+- `lib/` holds framework-agnostic helpers such as API clients and formatters
+- `styles/` holds global CSS and design tokens, not component styles
+- `tests/e2e/` holds end-to-end tests separate from colocated unit tests
+
+Want me to add this diagram into the merged guidelines document as a new section?
+
+การอ้างอิง:
+[1] React + TypeScript Style Guide https://react-typescript-style-guide.com/

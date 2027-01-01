@@ -1,0 +1,84 @@
+How to trigger this workflow manually from the UI
+
+The current `publish.yml` only listens for tag pushes, so it does not show a **Run workflow** button. A workflow needs the `workflow_dispatch` trigger to appear in the manual-run UI.[1]
+
+## Option 1: Re-run an Existing Tag Release
+
+This requires no changes and is the safest way to retry a release:
+
+1. Open the repository on GitHub.
+2. Click the **Actions** tab.
+3. Select **Publish Container** in the left sidebar.
+4. Click the tag-triggered run you want to repeat.
+5. Click **Re-run all jobs** in the top right.
+
+This reuses the original tag and commit, so the version tags stay correct.
+
+## Option 2: Add a Manual Trigger
+
+Add `workflow_dispatch` under `on`:
+
+```yaml
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the v prefix, for example 1.2.3'
+        required: true
+        type: string
+```
+
+Then update the metadata tags so manual runs get a version tag:
+
+```yaml
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=raw,value=latest
+```
+
+Commit this to the default branch. The `workflow_dispatch` trigger only appears when the workflow file exists on the default branch.[1]
+
+## Run It from the UI
+
+1. Open the repository and click **Actions**.
+2. Select **Publish Container** in the left sidebar.
+3. Click **Run workflow** above the run list.[1]
+4. Choose the branch to run from.
+5. Enter the version, such as `1.2.3`, without the `v` prefix.
+6. Click **Run workflow**.
+
+## Important Difference
+
+A manual dispatch runs from a branch, not a Git tag. That means:
+
+- The image is built from the selected branch's current commit.
+- The `inputs.version` value determines the published tag.
+- GitHub does not create a Git tag for you.
+- Running from `main` can publish code that isn't tied to a tagged release.
+
+If you need a reproducible release tied to a commit, push a tag instead:
+
+```bash
+git tag v1.2.3
+git push origin v1.2.3
+```
+
+That path preserves the exact commit-to-image relationship and still generates the major, minor, and patch tags automatically.
+
+การอ้างอิง:
+[1] Manually running a workflow - GitHub Docs https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
+[2] Manually running a workflow - GitHub Enterprise Cloud Docs https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
+[3] Manually running a workflow https://docs.github.com/api/article/body?pathname=/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
+[4] Manually running a workflow - GitHub Docs https://docs-internal.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
+[5] Manually running a workflow https://docs.github.com/api/article/body?pathname=/en/enterprise-cloud@latest/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
+[6] Configure a GitHub Actions workflow - Training | Microsoft Learn https://learn.microsoft.com/en-us/training/modules/github-actions-automate-tasks/2c-configure-github-actions-workflow
+[7] Triggering a workflow - GitHub Docs https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow
+[8] Managing workflow runs - GitHub Docs https://docs.github.com/en/actions/how-tos/manage-workflow-runs
+[9] Ejecutar un flujo de trabajo manualmente https://docs-internal.github.com/es/enterprise-server@3.18/actions/how-tos/manage-workflow-runs/manually-run-a-workflow
+[10] docs/content/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/manually-running-a-workflow.md at main · github/docs https://github.com/github/docs/blob/main/content/actions/managing-workflow-runs-and-deployments/managing-workflow-runs/manually-running-a-workflow.md

@@ -1,0 +1,122 @@
+How to cancel duplicate workflow runs
+
+Use the `concurrency` key with `cancel-in-progress: true`. A new run in the same group cancels the older run that's still queued or running.[1]
+
+## Cancel Superseded Runs Per Branch
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+- `github.workflow` keeps this workflow from cancelling runs of a different workflow.
+- `github.ref` separates `main`, `release/1.2`, and `refs/pull/42/merge`.
+- The newest run wins, and older runs in the same group are cancelled.
+
+Without `github.workflow`, a group name like `${{ github.ref }}` could collide with another workflow on the same branch and cancel its runs.[1]
+
+## Per Pull Request
+
+```yaml
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+```
+
+On pull requests, the group uses the PR number. On pushes, it falls back to the ref. This prevents two different PRs from cancelling each other while still cancelling outdated runs within one PR.
+
+For pull requests, `github.ref` is already unique per PR (`refs/pull/N/merge`), so the simpler form also works.
+
+## Job-Level Concurrency
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    concurrency:
+      group: test-${{ github.ref }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm test
+```
+
+Job-level concurrency limits only that job, letting other jobs in the workflow continue. This is useful when one expensive job, such as end-to-end tests, shouldn't pile up.
+
+## Do Not Cancel Deployments
+
+```yaml
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+```
+
+With `false`, runs queue in order instead of cancelling each other. This is the safer choice for production deployments, database migrations, and releases. Cancelling a deployment mid-run can leave infrastructure in a partial state.
+
+For deployments, you usually want:
+
+- A fixed group such as `deploy-production`.
+- `cancel-in-progress: false`.
+- Required reviewers and a branch policy on the environment.
+
+That serializes deployments and preserves ordering.
+
+## Combine With Path and Branch Filters
+
+```yaml
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+Filters decide whether a run starts. Concurrency decides what happens when a second matching run starts.
+
+## Queue Behavior
+
+A concurrency group allows at most one running and one pending run. When a third run arrives, the older pending run is cancelled automatically. With `cancel-in-progress: true`, the running one is cancelled too.[2]
+
+## Cancel Manually
+
+From the UI: open **Actions**, select the workflow, open the run, and click **Cancel workflow**.[3]
+
+From the CLI:
+
+```bash
+gh run list --workflow=ci.yml --limit 10
+gh run cancel <run-id>
+```
+
+Use `--force` if a run is stuck and normal cancellation doesn't stop it.[4]
+
+## Common Mistakes
+
+- Using a static group like `ci` for all branches, which makes unrelated branches cancel each other.
+- Omitting `github.workflow` and accidentally cancelling another workflow's runs.
+- Enabling `cancel-in-progress` on production deploys.
+- Expecting concurrency to prevent a run from starting; use `on.push.branches` or `pull_request.branches` for that.
+- Assuming `cancel-in-progress` affects only queued runs; it also stops the currently running one.
+
+For your React project, use workflow-level concurrency for lint, typecheck, test, and build, and a separate non-cancelling group for any publish or deployment job.
+
+การอ้างอิง:
+[1] Control the concurrency of workflows and jobs https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+[2] Concurrency - GitHub Docs https://docs.github.com/en/actions/concepts/workflows-and-actions/concurrency
+[3] Canceling a workflow run - GitHub Docs https://docs.github.com/en/actions/how-tos/manage-workflow-runs/cancel-a-workflow-run
+[4] GitHub CLI | Take GitHub to the command line https://cli.github.com/manual/gh_run_cancel
+[5] Workflow syntax for GitHub Actions - GitHub Docs https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions?text=For+more+information,+see+%22GitHub's+products.%22
+[6] Control the concurrency of workflows and jobs - GitHub Docs https://docs-internal.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+[7] gh-run-cancel (1) — Arch manual pages https://man.archlinux.org/man/gh-run-cancel.1.en
+[8] gh-run-cancel https://manpages.ubuntu.com/manpages/noble/man1/gh-run-cancel.1.html
+[9] .SH NAME gh-run-cancel - Cancel a workflow run https://manpages.debian.org/trixie/gh/gh-run-cancel.1.en.gz
+[10] Control the concurrency of workflows and jobs https://docs.github.com/en/enterprise-server@3.17/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+[11] gh-run-cancel(1) — gh — Debian trixie — Debian Manpages https://manpages.debian.org/trixie/gh/gh-run-cancel.1.en.html
+[12] Github Docs: Workflow Syntax https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax?wtime=%7Bseek_to_second_number%7D
+[13] gh-run-cancel.1.en.gz https://manpages.debian.org/unstable/gh/gh-run-cancel.1.en.gz

@@ -1,0 +1,47 @@
+How do I link the package to my repository
+
+The easiest path is already in your workflow: when you publish with `GITHUB_TOKEN`, GitHub automatically links the package to the repository that ran the workflow. If the package still shows as unlinked, you can connect it manually.[1]
+
+## Link via the Package Page
+
+For a personal account:
+
+1. Go to your profile and click the **Packages** tab.
+2. Open the container package you want to link.
+3. Under the package versions, click **Connect repository**.
+4. Select the repository and confirm with **Connect repository**.[2]
+
+For an organization-owned package, open the organization's **Packages** tab, select the image, and use the same **Connect repository** action.[2]
+
+## Verify the Link
+
+Open the package, then **Package settings**. You should see a **Repository source** section showing the linked repository. That section is also where you unlink it if it's connected to the wrong repo.[2]
+
+## If It's Linked to the Wrong Repository
+
+1. Open **Package settings**.
+2. Find the **Repository source** section.
+3. Unlink the current repository.
+4. Return to the package page and use **Connect repository** to select the correct one.[2]
+
+## Why Your Workflow Usually Handles This
+
+Images pushed from the command line are not linked by default. Publishing through a workflow with `${{ secrets.GITHUB_TOKEN }}` links the package to the workflow's repository automatically. Since your Docker job logs in with `GITHUB_TOKEN` and pushes from the repo, the link should be created on the first successful publish.[1]
+
+Linking is separate from visibility. Connecting the repository does not make the package public, and making it public does not link it. You still need to change visibility under **Package settings → Danger Zone → Change visibility** .
+
+If the package was first pushed manually with a personal access token, it will likely be unlinked and you'll need the manual **Connect repository** step.
+
+การอ้างอิง:
+[1] Working with the Container registry - GitHub Docs https://docs-internal.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+[2] Connecting a repository to a package - GitHub Docs https://docs.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package
+[3] Connecting a repository to a package https://docs.github.com/api/article/body?pathname=/en/packages/learn-github-packages/connecting-a-repository-to-a-package
+[4] Connecting a repository to a package - GitHub Enterprise Cloud Docs https://docs.github.com/en/enterprise-cloud@latest/packages/learn-github-packages/connecting-a-repository-to-a-package
+[5] Connecting a repository to a package - GitHub Docs https://docs-internal.github.com/en/packages/learn-github-packages/connecting-a-repository-to-a-package
+[6] Docker Containers in GitHub Repo using GitHub Packages https://www.reinthal.me/posts/docker-containers-in-github-repo-using-packages/
+[7] Publishing Docker Images to GitHub Container Registry https://tenthirtyam.org/dispatches/2026/05/22/publishing-docker-images-to-github-container-registry/
+[8] GitHub - ahmetozer/github-actions-multi-arch-container-ghcr.io: Github actions multi-architecture container guide repository. https://github.com/ahmetozer/github-actions-multi-arch-container-ghcr.io
+[9] cruxible/docs/hosted-runtime-image.md at main · cruxible-ai/cruxible https://github.com/cruxible-ai/cruxible/blob/main/docs/hosted-runtime-image.md
+[10] Connecting a repository to a package - GitHub Enterprise Server 3.23 Docs https://docs.github.com/en/enterprise-server@3.23/packages/learn-github-packages/connecting-a-repository-to-a-package
+[11] Working with the Container registry - GitHub Enterprise Cloud Docs https://docs.github.com/en/enterprise-cloud@latest/packages/working-with-a-github-packages-registry/working-with-the-container-registry
+[12] Stratum/RELEASING.md at main · YEDASAVG/Stratum https://github.com/YEDASAVG/Stratum/blob/main/RELEASING.md

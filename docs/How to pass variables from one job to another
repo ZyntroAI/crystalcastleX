@@ -1,0 +1,206 @@
+How to pass variables from one job to another
+
+Use job outputs. A job writes values to `GITHUB_OUTPUT`, declares them under `outputs:`, and a dependent job reads them through the `needs` context.[1]
+
+## Basic Example
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      image_tag: ${{ steps.meta.outputs.image_tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Generate metadata
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="app-${GITHUB_SHA::7}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Show values from build
+        run: |
+          echo "Version: ${{ needs.build.outputs.version }}"
+          echo "Image: ${{ needs.build.outputs.image_tag }}"
+```
+
+Three pieces must line up:
+
+- The step has an `id`, such as `meta`.
+- The job output references `steps.meta.outputs.version`.
+- The downstream job declares `needs: build`.
+
+## Map Outputs to Environment Variables
+
+```yaml
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      APP_VERSION: ${{ needs.build.outputs.version }}
+      IMAGE_TAG: ${{ needs.build.outputs.image_tag }}
+
+    steps:
+      - run: ./deploy.sh "$IMAGE_TAG" "$APP_VERSION"
+```
+
+The `env` block turns job outputs into ordinary shell variables for every step in the job.
+
+## Multiple Dependencies
+
+```yaml
+  deploy:
+    needs: [build, test]
+    runs-on: ubuntu-latest
+
+    steps:
+      - run: echo "Version ${{ needs.build.outputs.version }}"
+      - run: echo "Coverage ${{ needs.test.outputs.coverage }}"
+```
+
+`needs` accepts a list, and each job's outputs remain namespaced by job ID.
+
+## Conditional Outputs
+
+```yaml
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      should_deploy: ${{ steps.check.outputs.should_deploy }}
+
+    steps:
+      - id: check
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "should_deploy=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.should_deploy == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+Outputs are strings, so compare against `'true'`, not the boolean `true`.
+
+## Matrix Jobs
+
+With a matrix, each leg writes the same output name. The last finishing job wins, which makes outputs unreliable for per-leg data.
+
+```yaml
+  build:
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+```
+
+If you need all matrix results, upload artifacts or write a JSON summary and expose that as a single output.
+
+## Pass Structured Data
+
+Serialize complex values:
+
+```yaml
+      - id: config
+        run: |
+          echo "matrix=$(node -e "console.log(JSON.stringify({node:['20','22'],os:['ubuntu-latest']}))")" >> "$GITHUB_OUTPUT"
+```
+
+Then parse it in the dependent job. Keep outputs small; artifacts are better for files and large payloads.
+
+## Share a File Instead
+
+For reports, build output, or generated config, use artifacts:
+
+```yaml
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: ./deploy.sh dist
+```
+
+Artifacts handle binaries and directories; outputs are best for short strings like versions, tags, URLs, and booleans.
+
+## Do Not Use GITHUB_ENV Across Jobs
+
+```yaml
+- run: echo "VERSION=1.2.3" >> "$GITHUB_ENV"
+```
+
+This only affects later steps in the same job. The next job starts with a fresh runner and won't see it. Use a job output instead.
+
+## Secrets in Outputs
+
+Don't route secrets through job outputs. GitHub skips outputs that contain secrets, and the downstream job receives an empty value. Pass secrets directly with `secrets:` in the dependent job, or use environment secrets.
+
+## Reusable Workflows
+
+A reusable workflow can declare outputs:
+
+```yaml
+on:
+  workflow_call:
+    outputs:
+      version:
+        description: Built version
+        value: ${{ jobs.build.outputs.version }}
+```
+
+The caller reads them from the `uses` job:
+
+```yaml
+jobs:
+  build:
+    uses: ./.github/workflows/build.yml
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ needs.build.outputs.version }}"
+```
+
+## Common Mistakes
+
+- Forgetting `id` on the step that writes the output.
+- Writing to `$GITHUB_ENV` instead of `$GITHUB_OUTPUT`.
+- Forgetting `needs:` in the consuming job.
+- Referencing `steps.meta.outputs.x` in a different job instead of `needs.build.outputs.x`.
+- Expecting a boolean; outputs are strings.
+- Using outputs for large files or multi-line binary data.
+- Assuming matrix outputs aggregate all legs.
+
+A reliable pattern is: compute metadata once in the build job, expose version and image tag as outputs, then consume them in deploy through `needs.build.outputs`.
+
+การอ้างอิง:
+[1] Passing information between jobs https://docs.github.com/api/article?pathname=/en/actions/how-tos/write-workflows/choose-what-workflows-do/pass-job-outputs

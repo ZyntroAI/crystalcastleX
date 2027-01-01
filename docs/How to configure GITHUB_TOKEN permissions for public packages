@@ -1,0 +1,82 @@
+How to configure GITHUB_TOKEN permissions for public packages
+
+Making a package public changes who can pull it, not who can push it. Publishing to GHCR still requires `packages: write` on the `GITHUB_TOKEN` regardless of visibility.[1]
+
+## Required Permissions
+
+| Action | Public package | Private package |
+|---|---|---|
+| Push or overwrite tags | `packages: write` | `packages: write` |
+| Pull without logging in | Allowed | Denied |
+| Pull with `GITHUB_TOKEN` | `packages: read` | `packages: read` |
+| Read repository contents | `contents: read` | `contents: read` |
+
+Public visibility only removes the need to authenticate when pulling. Pushing always needs write access.[2]
+
+## Minimal Workflow Configuration
+
+Set `contents: read` at the workflow level and grant `packages: write` only to the job that publishes:
+
+```yaml
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: Docker Build, Test, and Publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+```
+
+Job-level `permissions` replaces the workflow-level block for that job, so `contents: read` must be repeated alongside `packages: write` .
+
+## Authenticating the Push
+
+```yaml
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push image
+        if: github.event_name != 'pull_request'
+        run: docker push "$IMAGE_NAME:${GITHUB_SHA}"
+```
+
+`GITHUB_TOKEN` can publish packages associated with the workflow's repository, so the package must be linked to that repository. If a same-named package already exists in the namespace but isn't connected to the repo, the push is denied even with `packages: write` .[1]
+
+## Pulling a Public Package
+
+A public image needs no token at all:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:latest
+```
+
+If another workflow pulls a private image from a different repository, that job needs:
+
+```yaml
+permissions:
+  contents: read
+  packages: read
+```
+
+## Organization and Repository Settings
+
+Explicit `permissions` in the workflow is usually enough, but two settings can override or restrict it:
+
+- Repository **Settings → Actions → General → Workflow permissions** controls the default token scope when a workflow doesn't declare `permissions`.
+- Organization package settings can block members from changing package visibility to public.
+
+Declaring `packages: write` explicitly is safer than relying on the repository default, because it documents the requirement and limits every other job to read-only access.
+
+Your current Docker job already has the correct configuration: `contents: read` plus `packages: write` at the job level, with login and push skipped on pull requests. No change is needed when the package becomes public.
+
+การอ้างอิง:
+[1] Publishing and installing a package with GitHub Actions https://docs.github.com/en/packages/managing-github-packages-using-github-actions-workflows/publishing-and-installing-a-package-with-github-actions
+[2] Configuring a package's access control and visibility https://docs.github.com/en/enterprise-cloud@latest/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility

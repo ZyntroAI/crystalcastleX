@@ -1,0 +1,72 @@
+Write a docker compose file for local testing
+
+The `compose.yaml` is ready for building and testing the production image locally.
+
+```yaml
+services:
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:3000}
+    image: react-app:local
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+```
+
+## Usage
+
+```bash
+# Build and start in the background
+docker compose up --build -d
+
+# Follow logs
+docker compose logs -f web
+
+# Check container health
+docker compose ps
+
+# Stop and remove
+docker compose down
+```
+
+Open `http://localhost:8080`.
+
+## Configuration
+
+Create a `.env` file next to the compose file to override defaults:
+
+```dotenv
+APP_PORT=8080
+VITE_API_URL=https://api.example.com
+```
+
+`VITE_API_URL` is a build argument, not a runtime variable. Vite inlines `VITE_*` values during the build, so changing it requires a rebuild with `docker compose up --build`.[1]
+
+## Why These Settings
+
+- `read_only: true` with a `/tmp` tmpfs keeps the container filesystem immutable while giving nginx a writable temp directory .
+- `cap_drop: ALL` removes Linux capabilities the static server doesn't need.
+- `no-new-privileges:true` prevents the process from gaining elevated privileges.
+- The healthcheck hits `/healthz`, so `docker compose ps` shows `healthy` once nginx is serving.
+- `restart: unless-stopped` keeps the container running after crashes but respects a manual `docker compose down`.
+
+For hot-reload development with Vite instead of the built image, you'd want a separate `compose.dev.yaml` that mounts the source and runs `npm run dev`. Want me to add that as an override file?
+
+การอ้างอิง:
+[1] Containerize a React App with Docker and Nginx https://frontendcoding.dev/library/containerize-react-docker-nginx

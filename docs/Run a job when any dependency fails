@@ -1,0 +1,124 @@
+Run a job when any dependency fails
+
+Add all jobs to `needs` and use `if: failure()`. Any failed ancestor makes the condition true, so the job runs once after the dependencies finish.[1]
+
+## Any Dependency Fails
+
+```yaml
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run lint
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run build
+
+  notify:
+    needs: [lint, test, build]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/notify-failure.sh
+```
+
+If `lint`, `test`, or `build` fails, `notify` runs. It runs only once, not once per failed job.
+
+## Check Direct Dependencies Explicitly
+
+```yaml
+  notify:
+    needs: [lint, test, build]
+    if: contains(needs.*.result, 'failure')
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/notify-failure.sh
+```
+
+`needs.*.result` collects the results of direct dependencies into an array, and `contains` checks for `failure`. This is useful when you want to distinguish a direct failure from an ancestor failure.
+
+## Report Which Jobs Failed
+
+```yaml
+  notify:
+    needs: [lint, test, build]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report results
+        run: |
+          echo "lint:  ${{ needs.lint.result }}"
+          echo "test:  ${{ needs.test.result }}"
+          echo "build: ${{ needs.build.result }}"
+
+      - name: Send alert
+        run: ./scripts/notify-failure.sh
+```
+
+`needs.<job>.result` returns `success`, `failure`, `cancelled`, or `skipped`.
+
+## Run on Failure or Cancellation
+
+```yaml
+  cleanup:
+    needs: [test, deploy]
+    if: ${{ failure() || cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/cleanup.sh
+```
+
+`failure()` does not cover cancellation, so add `cancelled()` when needed.
+
+## Run Regardless of Outcome
+
+```yaml
+  report:
+    needs: [lint, test, build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/report.sh
+```
+
+This runs after success or failure, but not after the workflow is cancelled. Use `always()` only if you specifically need cancellation handling.
+
+## Cleanup With Artifacts
+
+```yaml
+  failure-report:
+    needs: [test, e2e]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: test-results-*
+          path: results
+          merge-multiple: true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: failure-report
+          path: results/
+```
+
+## Common Mistakes
+
+- Omitting `needs`, which lets the failure job run immediately without waiting.
+- Using `if: needs.test.result == 'failure'` when you mean any dependency; use `failure()` or `contains(needs.*.result, 'failure')`.
+- Expecting the failure job to run when a dependency is skipped; `failure()` is false for a skipped job.
+- Using `always()` for failure-only notifications, causing alerts on successful runs.
+- Expecting outputs from a failed job; they may be empty.
+
+For your React pipeline, use `needs: [lint, typecheck, test, build]` with `if: failure()` for a single notification job, then inspect each `needs.<job>.result` inside it to report what broke.
+
+การอ้างอิง:
+[1] Evaluate expressions in workflows and actions - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/expressions

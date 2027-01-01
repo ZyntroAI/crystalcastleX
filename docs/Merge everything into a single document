@@ -1,0 +1,22 @@
+Merge everything into a single document
+
+The complete guidelines are now merged into a single Markdown document, ready to drop into your repo as `CONTRIBUTING.md` or a docs page.
+
+## What's Inside
+
+- Core standards: stack, project structure, naming, components, hooks, TypeScript, state, styling
+- Quality standards: accessibility, performance, testing, security
+- Pull request rules with a fill-in PR description template
+- Full code review checklist across correctness, hooks, types, state, performance, accessibility, security, tests, and etiquette
+- Review process rules covering response times, approvals, and `CODEOWNERS`
+- A tooling baseline with lint, typecheck, test, and format scripts
+- A references section linking the React rules and the source guidelines
+
+The React-specific sections follow the official rules that components and hooks must be pure, hooks are called only at the top level, and components are rendered through JSX rather than called directly. The PR guidance reflects common practice of keeping changes focused and under roughly 400 lines for effective review.[1][2][3]
+
+Want me to also generate a matching `.eslintrc` and `prettier` config to pair with it?
+
+การอ้างอิง:
+[1] Rules of React – React https://react.dev/reference/rules
+[2] Code Review Best Practices | IBM https://www.ibm.com/think/topics/code-review-best-practices
+[3] Optimizing Pull Request Workflows and Practices https://learn.github.com/product-guides/github-enterprise/succeed-long-term/optimizing-pull-request-workflows-and-practices

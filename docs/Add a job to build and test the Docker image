@@ -1,0 +1,98 @@
+Add a job to build and test the Docker image
+
+A `docker` job is now added to the workflow after the `verify` job. It builds the production image, starts it with the same hardened runtime flags, waits for health, and runs HTTP smoke tests.
+
+```yaml
+  docker:
+    name: Docker Build and Smoke Test
+    runs-on: ubuntu-latest
+    needs: verify
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --build-arg VITE_API_URL=http://localhost:3000 \
+            --tag "$IMAGE_NAME" \
+            .
+
+      - name: Start container
+        run: |
+          docker run --detach \
+            --name react-app-ci \
+            --publish 8080:8080 \
+            --read-only \
+            --tmpfs /tmp \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges \
+            "$IMAGE_NAME"
+
+      - name: Wait for health endpoint
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --show-error http://localhost:8080/healthz; then
+              echo "Container is healthy"
+              exit 0
+            fi
+            echo "Waiting for container... ($attempt/30)"
+            sleep 1
+          done
+
+          echo "Container failed to become healthy"
+          docker logs react-app-ci
+          exit 1
+
+      - name: Smoke test routing and cache headers
+        run: |
+          set -euo pipefail
+
+          root_status=$(curl --silent --output /dev/null --write-out "%{http_code}" http://localhost:8080/)
+          echo "Root status: $root_status"
+          test "$root_status" = "200"
+
+          route_status=$(curl --silent --output /dev/null --write-out "%{http_code}" http://localhost:8080/dashboard)
+          echo "SPA fallback status: $route_status"
+          test "$route_status" = "200"
+
+          cache_control=$(curl --silent --head http://localhost:8080/index.html \
+            | tr -d '\r' \
+            | awk -F': ' 'tolower($1) == "cache-control" { print $2 }')
+          echo "index.html Cache-Control: $cache_control"
+          grep -qi "no-cache" <<< "$cache_control"
+
+          missing_asset_status=$(curl --silent --output /dev/null --write-out "%{http_code}" http://localhost:8080/assets/missing.js)
+          echo "Missing asset status: $missing_asset_status"
+          test "$missing_asset_status" = "404"
+
+      - name: Show container logs on failure
+        if: failure()
+        run: docker logs react-app-ci || true
+
+      - name: Stop container
+        if: always()
+        run: docker rm --force react-app-ci || true
+```
+
+The job relies on the `IMAGE_NAME: react-app:ci` variable already defined in the workflow-level `env` block.
+
+## What It Validates
+
+- The multi-stage Dockerfile builds successfully and produces the nginx runtime image[1]
+- The container starts under a read-only filesystem with dropped capabilities and no privilege escalation 
+- `/healthz` becomes reachable within 30 seconds
+- `/` returns 200
+- A deep route like `/dashboard` returns 200 through the SPA fallback
+- `index.html` carries a `Cache-Control: no-cache` header
+- A missing file under `/assets/` returns 404 rather than the SPA shell
+- Logs are printed on failure, and the container is always removed
+
+The `needs: verify` line means Docker only builds after lint, typecheck, tests, and the app build pass, so a code failure stops the pipeline early.
+
+The updated workflow is saved as `ci.yml`, ready to replace `.github/workflows/ci.yml`.
+
+การอ้างอิง:
+[1] Containerize a React App with Docker and Nginx https://frontendcoding.dev/library/containerize-react-docker-nginx

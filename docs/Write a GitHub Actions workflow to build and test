@@ -1,0 +1,101 @@
+Write a GitHub Actions workflow to build and test
+
+The workflow is ready. Place it at `.github/workflows/ci.yml` in the repository root.
+
+```yaml
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '24'
+
+jobs:
+  verify:
+    name: Lint, Test, and Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: npm run test:coverage
+
+      - name: Build
+        run: npm run build
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
+```
+
+## How It Works
+
+- Runs on every push and pull request to `main`, plus manual dispatch
+- Cancels superseded runs on the same branch through `concurrency`, saving runner minutes
+- Uses `actions/checkout@v7` and `actions/setup-node@v7`, the current releases that run on Node 24[1]
+- Caches npm downloads via `cache: npm`, which keys off the lockfile hash[2]
+- Runs format check, lint, typecheck, coverage tests, and the production build in order
+- Uploads the coverage folder even when tests fail, so you can inspect partial results
+- Restricts the workflow token to read-only repository contents
+
+## Requirements
+
+- Commit `package-lock.json`, since `npm ci` requires it and fails without it
+- The `test:coverage` script depends on `@vitest/coverage-v8`, which is already in the dev dependencies
+- If you enable branch protection, mark the `Lint, Test, and Build` check as required
+
+The workflow stops at the first failing step, so lint or type errors block the build. To also validate the Docker image in CI, add a second job that runs `docker build` after `verify`; I can write that if you want it.
+
+การอ้างอิง:
+[1] Latest versions of GitHub Actions, with commit SHAs · SuperCI https://superci.dev/github-actions-versions
+[2] GitHub Actions Tutorial: Your First CI Workflow, Step by Step (2027) https://getmind.io/blog/github-actions-tutorial/
+[3] setup-node/README.md at v5 · actions/setup-node https://github.com/actions/setup-node/blob/v5/README.md
+[4] Releases · actions/setup-node · GitHub https://github.com/actions/setup-node/releases
+[5] GitHub - actions/setup-node: Set up your GitHub Actions workflow with a specific version of node.js https://github.com/actions/setup-node
+[6] GitHub Actions and "Node.js 20 actions are deprecated": what to change https://withruntime.com/how-to/fix-github-actions-node-20-removed
+[7] GitHub - actions/checkout at releases/v5 https://github.com/actions/checkout/tree/releases/v5
+[8] checkout/CHANGELOG.md at releases/v5 · actions/checkout https://github.com/actions/checkout/blob/releases/v5/CHANGELOG.md
+[9] Node.js in GitHub Actions: setup-node and the Version Matrix https://techearl.com/nodejs-github-actions-setup-node
+[10] setup-node/docs/advanced-usage.md at v5 · actions/setup-node https://github.com/actions/setup-node/blob/v5/docs/advanced-usage.md
+[11] Bump the GitHub Actions to v5 before the Node 20 runtime deprecation turns fatal https://uis.sovereignsky.no/docs/ai-developer/plans/completed/PLAN-system-actions-v5-runtime-bump
+[12] Building and testing Node.js - GitHub Docs https://docs.github.com/en/actions/tutorials/build-and-test-code/nodejs
+[13] GitHub Actions Node-runtime verification — 2026-09-08 https://raw.githubusercontent.com/zulucode-design/second-brain/main/docs/reports/research-github-actions-node-runtime-2026-09-08.md
+[14] Release v5.0.0 · actions/setup-node · GitHub https://github.com/actions/setup-node/releases/tag/v5.0.0
+[15] GitHub Actions version https://gist.github.com/jaceju/6f274157d31536f10cf7592451175010

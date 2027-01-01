@@ -1,0 +1,146 @@
+Run subsequent steps only if one fails
+
+Add `if: failure()` to each follow-up step. When a step fails, GitHub skips later steps by default, but `failure()` overrides that and runs only after a failure.[1]
+
+## Basic Pattern
+
+```yaml
+    steps:
+      - name: Run tests
+        run: npm test
+
+      - name: Collect failure logs
+        if: failure()
+        run: ./scripts/collect-logs.sh
+
+      - name: Upload failure report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-report
+          path: logs/
+```
+
+If `npm test` succeeds, both failure steps are skipped. If it fails, both run.
+
+## Success and Failure Branches
+
+```yaml
+    steps:
+      - name: Run tests
+        run: npm test
+
+      - name: Report success
+        if: success()
+        run: ./scripts/report-success.sh
+
+      - name: Report failure
+        if: failure()
+        run: ./scripts/report-failure.sh
+```
+
+Only one branch runs, because the step status is either success or failure.
+
+## Target a Specific Step
+
+```yaml
+    steps:
+      - name: Run unit tests
+        id: unit
+        run: npm test
+
+      - name: Run optional visual tests
+        id: visual
+        continue-on-error: true
+        run: npx playwright test --grep @visual
+
+      - name: Report visual failure
+        if: steps.visual.outcome == 'failure'
+        run: ./scripts/report-visual-failure.sh
+```
+
+With `continue-on-error`, the job doesn't fail, so `failure()` may be false. Use `steps.<id>.outcome` to detect that specific step's real result.
+
+## Failure Chain
+
+```yaml
+      - name: Run tests
+        run: npm test
+
+      - name: Save test output
+        if: failure()
+        run: cp test-results.xml /tmp/
+
+      - name: Upload diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostics
+          path: /tmp/test-results.xml
+
+      - name: Notify team
+        if: failure()
+        run: ./scripts/notify.sh
+```
+
+Once a step fails, `failure()` stays true for subsequent steps, so the whole failure-handling chain runs.
+
+## Always Run Cleanup
+
+```yaml
+      - name: Clean up
+        if: ${{ !cancelled() }}
+        run: ./scripts/cleanup.sh
+```
+
+Use this for cleanup that should run after both success and failure but not after cancellation. `always()` also runs on cancellation and can leave workflows stuck.[2]
+
+## Failure and a Condition
+
+```yaml
+      - name: Upload production diagnostics
+        if: failure() && github.ref == 'refs/heads/main'
+        run: ./scripts/upload-diagnostics.sh
+```
+
+Keep `failure()` in the expression; without it, GitHub applies the implicit `success()` check.
+
+## All Remaining Steps Only on Failure
+
+Step-level `if` must be repeated on each step. If you want an entire block to run only after failure, put it in a separate job:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm test
+
+  failure-handler:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/collect-logs.sh
+      - run: ./scripts/notify.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: failure-report
+          path: logs/
+```
+
+This keeps failure handling isolated from the test job and avoids repeating `if: failure()` on every step.
+
+## Common Mistakes
+
+- Forgetting `if: failure()` and expecting later steps to run; they're skipped by default.
+- Using `if: steps.test.conclusion == 'failure'` with `continue-on-error`, where the conclusion becomes `success`; use `outcome` instead.
+- Using `always()` for failure-only steps, which also runs them on success.
+- Adding a non-status condition without `failure()`, which reintroduces the implicit success requirement.
+- Expecting a failed step to leave environment variables for later steps; the runner may not reach them.
+
+For your pipeline, run tests normally, then gate log collection, screenshot upload, and notifications with `if: failure()`. That keeps the happy path clean and the failure path informative.
+
+การอ้างอิง:
+[1] Evaluate expressions in workflows and actions - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/expressions
+[2] Troubleshooting workflows - GitHub Docs https://docs.github.com/en/actions/how-tos/troubleshoot-workflows

@@ -1,0 +1,173 @@
+Create a React-specific guidelines template
+
+# React Coding Guidelines Template
+
+A copy-ready starting point for a React + TypeScript project. Fill in the bracketed placeholders and delete what doesn't apply.
+
+## 1. Scope and Stack
+
+- React version: [18 / 19]
+- Language: TypeScript (strict mode), no `any` in application code 
+- Build tool: [Vite / Next.js / other]
+- Styling: [Tailwind / CSS Modules / styled-components]
+- Data layer: [TanStack Query / Apollo / SWR / REST]
+- Testing: [Vitest + React Testing Library / Jest + RTL]
+- Linting and formatting: ESLint + Prettier, enforced in CI 
+
+## 2. Project Structure
+
+Feature-first layout is recommended over type-first folders:
+
+```text
+src/
+  app/            # routing, providers, global setup
+  features/
+    [feature]/
+      components/
+      hooks/
+      api/
+      types.ts
+      utils.ts
+      [Feature].test.tsx
+  components/     # shared, generic UI
+  hooks/          # shared hooks
+  lib/            # framework-agnostic utilities
+  styles/
+  types/
+```
+
+Each feature should be self-contained, with its components, hooks, and utilities living together. Shared components belong in `components/` only when used by two or more features.[1]
+
+## 3. Naming Conventions
+
+- Components use PascalCase: `UserCard.tsx`[2]
+- Hooks start with `use` plus a capital: `useOnlineStatus`[2]
+- Files match their default export name, one component per file
+- Boolean props read as questions: `isLoading`, `hasError`, `canEdit`
+- Event handlers: `handleSubmit` internally, `onSubmit` for props
+- Constants use `SCREAMING_SNAKE_CASE` only for true module-level constants
+
+## 4. Components
+
+- Use function components exclusively; class components only for error boundaries if needed[3]
+- One responsibility per component; split anything past roughly 200–300 lines 
+- Type every props object with an explicit interface or type 
+- Prefer composition over inheritance and over boolean-flag proliferation 
+- Keep props required by default and make optional props deliberate[4]
+- Never call a component as a plain function; render it as JSX[5]
+- Co-locate a component's test, styles, and types next to it
+
+Example props contract:
+
+```tsx
+interface UserCardProps {
+  user: User;
+  onSelect: (id: string) => void;
+  isSelected?: boolean;
+}
+
+export const UserCard = ({ user, onSelect, isSelected = false }: UserCardProps) => {
+  return (
+    <button
+      type="button"
+      aria-pressed={isSelected}
+      onClick={() => onSelect(user.id)}
+    >
+      {user.name}
+    </button>
+  );
+};
+```
+
+## 5. Hooks Rules
+
+- Call hooks only at the top level, never inside conditions, loops, or nested functions[6]
+- Call hooks only from React function components or other custom hooks[6]
+- Never pass hooks around as values or mutate them dynamically[7]
+- Keep components and hooks pure: no side effects during render, no mutating props or state[5][8]
+- Put side effects in `useEffect` or event handlers, not in the render body[8]
+- Always clean up subscriptions, timers, and listeners in the effect's return function 
+- Extract reusable stateful logic into a `use[Name]` custom hook rather than duplicating it
+
+## 6. TypeScript in React
+
+- Type props, hook return values, and public function signatures explicitly 
+- Use `React.ReactNode` for children and `React.ComponentProps<'button'>` for wrapper props
+- Prefer discriminated unions for component variants instead of multiple optional booleans
+- Use `import type` for type-only imports 
+- Avoid non-null assertions (`!`); narrow with guards or handle the null case
+
+## 7. State and Data Fetching
+
+- Keep state as local as possible; lift only when siblings need to share it
+- Derive values during render instead of syncing them with `useEffect`
+- Use a server-state library for remote data rather than storing fetched data in `useState`
+- Model UI states explicitly: loading, error, empty, and success 
+- Avoid storing props in state unless the prop is genuinely a seed value
+
+## 8. Styling
+
+- Use design tokens and theme variables instead of hardcoded colors 
+- Avoid inline styles except for truly dynamic values 
+- Scope styles to components; avoid global selectors that leak
+- Keep class names semantic, not presentational (`card--error`, not `red-box`)
+
+## 9. Accessibility
+
+- Use semantic HTML before ARIA; a `button` beats a clickable `div`
+- Every interactive element must be keyboard reachable and have a visible focus state
+- Label all form inputs and associate errors with `aria-describedby`
+- Provide `alt` text for meaningful images and empty `alt` for decorative ones
+- Test with keyboard navigation and a screen reader, not just automated checks 
+
+## 10. Performance
+
+- Use `React.memo`, `useMemo`, and `useCallback` only after identifying a real bottleneck
+- Split routes and heavy components with `React.lazy` and `Suspense` 
+- Avoid unnecessary re-renders by keeping state close to where it's used
+- Virtualize long lists and defer non-critical work
+- Measure with React DevTools Profiler before optimizing
+
+## 11. Testing
+
+- Test behavior through the user's perspective with React Testing Library
+- Query by role and accessible name, not by test IDs or CSS classes
+- Cover loading, error, empty, and success states for data-driven components
+- Mock network calls at the boundary, not internal implementation details
+- Require one meaningful test per nontrivial component or hook 
+
+## 12. Security
+
+- Never expose API keys or secrets in client code; keep them server-side 
+- Sanitize any user-generated HTML before rendering; avoid `dangerouslySetInnerHTML`
+- Validate input on both client and server
+- Use HTTPS for all API calls 
+
+## 13. Pull Request Checklist
+
+- [ ] Types are explicit; no new `any`
+- [ ] Hooks follow the rules of hooks and have correct dependency arrays
+- [ ] Component has a single responsibility and typed props
+- [ ] Loading, error, and empty states handled
+- [ ] Keyboard and screen-reader behavior verified
+- [ ] Tests added or updated
+- [ ] Lint, typecheck, and build pass in CI
+- [ ] No secrets, dead code, or stray `console` statements 
+
+This template pairs well with a shared ESLint config extending `eslint-plugin-react-hooks` and `eslint-plugin-react`, plus Prettier for formatting. If you tell me whether you're using Vite or Next.js, I can adapt the folder structure and data-fetching sections to match.
+
+การอ้างอิง:
+[1] React + TypeScript Style Guide https://react-typescript-style-guide.com/
+[2] Reusing Logic with Custom Hooks – React https://react.dev/learn/reusing-logic-with-custom-hooks
+[3] React Style Guide | crefft https://crefft.dev/guides/frameworks/react/
+[4] GitHub - gibbok/typescript-react-style-guide: ⚙️ TypeScript & React Style Guide. Concise set of conventions and best practices used to create consistent, maintainable code. https://github.com/gibbok/typescript-react-style-guide
+[5] Rules of React – React https://react.dev/reference/rules
+[6] Rules of Hooks – React https://react.dev/reference/rules/rules-of-hooks
+[7] React calls Components and Hooks https://react.dev/reference/rules/react-calls-components-and-hooks
+[8] Components and Hooks must be pure – React https://react.dev/reference/rules/components-and-hooks-must-be-pure
+[9] Using TypeScript – React https://react.dev/learn/typescript
+[10] React Reference Overview – React https://react.dev/reference/react
+[11] Component https://react.dev/reference/react/Component.md
+[12] GitHub - typescript-cheatsheets/react: Cheatsheets for experienced React developers getting started with TypeScript https://github.com/typescript-cheatsheets/react
+[13] React Style Guide | Firefox Ecosystem Platform https://mozilla.github.io/ecosystem-platform/reference/style-guides/react-style-guide
+[14] Using TypeScript https://react.dev/learn/typescript.md

@@ -1,5 +1,9 @@
 ## [0.1.20](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.19...v0.1.20) (2027-01-01)
 
+## 2027-01-01 — PR #114: Update turbo.json (@zyntromedia)
+- Merge commit: `fd0fbcf4809e8aafc27d6531cb54cb39ec11ce14`
+
+
 ## [0.1.19](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.18...v0.1.19) (2027-01-01)
 
 ## [0.1.18](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.17...v0.1.18) (2027-01-01)

@@ -1,0 +1,183 @@
+Show me how to pass inputs to a reusable workflow
+
+A reusable workflow declares `workflow_call` inputs, and the caller passes values through a job-level `with` block.[1]
+
+## Define the Reusable Workflow
+
+Create `.github/workflows/reusable-build.yml`:
+
+```yaml
+name: Reusable Build
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'Release version'
+        required: true
+        type: string
+      push_image:
+        description: 'Push the built image'
+        required: false
+        type: boolean
+        default: false
+      environment:
+        description: 'Deployment target'
+        required: false
+        type: string
+        default: staging
+    secrets:
+      registry_token:
+        required: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Show inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          echo "Version: $VERSION"
+          echo "Environment: $ENVIRONMENT"
+
+      - name: Push image
+        if: ${{ inputs.push_image }}
+        env:
+          TOKEN: ${{ secrets.registry_token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker push "ghcr.io/${{ github.repository }}:$VERSION"
+```
+
+## Call It from Another Workflow
+
+In `.github/workflows/release.yml`:
+
+```yaml
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      version: ${{ github.ref_name }}
+      push_image: true
+      environment: production
+    secrets:
+      registry_token: ${{ secrets.GHCR_TOKEN }}
+```
+
+The caller job uses `uses` instead of `runs-on`, and it cannot contain `steps`. The reusable workflow supplies its own jobs and runners.[1]
+
+## Pass All Secrets
+
+Instead of listing each secret, forward everything the caller has access to:
+
+```yaml
+    secrets: inherit
+```
+
+Full example:
+
+```yaml
+jobs:
+  build-and-push:
+    uses: ./.github/workflows/reusable-build.yml
+    with:
+      version: ${{ github.ref_name }}
+      push_image: true
+    secrets: inherit
+```
+
+`secrets: inherit` passes the caller's secrets to the called workflow without naming them individually.[1]
+
+## Call a Workflow in Another Repository
+
+Reference the full path and a ref:
+
+```yaml
+jobs:
+  build:
+    uses: my-org/shared-workflows/.github/workflows/build.yml@v1
+    with:
+      version: 1.2.3
+      push_image: true
+    secrets:
+      registry_token: ${{ secrets.GHCR_TOKEN }}
+```
+
+Pin the ref to a tag or commit SHA rather than `main` for stability and supply-chain safety.
+
+## Input Types Must Match
+
+Supported reusable workflow input types are `string`, `boolean`, and `number`. The caller must pass a matching type:[1]
+
+```yaml
+    with:
+      version: '1.2.3'      # string
+      push_image: true       # boolean
+      retries: 3             # number
+```
+
+Passing `"true"` as a quoted string to a boolean input causes a validation error.
+
+## Required Inputs
+
+A required input with no default must be supplied by every caller:
+
+```yaml
+    inputs:
+      version:
+        required: true
+        type: string
+```
+
+Omitting it fails the workflow before any jobs run. Optional inputs should have a default:
+
+```yaml
+      environment:
+        required: false
+        type: string
+        default: staging
+```
+
+## Use Inputs Inside the Reusable Workflow
+
+Reference them with `inputs.*` anywhere in the called workflow:
+
+```yaml
+      - name: Deploy
+        if: ${{ inputs.environment == 'production' }}
+        run: ./deploy.sh "${{ inputs.version }}"
+```
+
+For shell safety, pass values through `env` rather than interpolating them into the script directly.
+
+## Limitations
+
+- Reusable workflows are called at the job level, never from a step.[1]
+- The caller job cannot define `runs-on`, `steps`, or `container`; those live in the called workflow.
+- A reusable workflow can call another reusable workflow, but nesting is limited to four levels.
+- Secrets are not inherited automatically unless you use `secrets: inherit` or pass them explicitly.
+- Inputs are available only through `workflow_call`, not through `workflow_dispatch` in the same workflow unless both triggers are declared.
+
+การอ้างอิง:
+[1] Reuse workflows - GitHub Docs https://docs.github.com/en/actions/using-workflows/reusing-workflows
+[2] Reusing workflows - GitHub Docs https://docs.github.com/en/actions/how-tos/sharing-automations/reusing-workflows?learn=getting_started&learnProduct=actions
+[3] Reuse workflows - GitHub Docs https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows
+[4] Reuse workflows - GitHub Docs https://docs.github.com/en/actions/how-tos/sharing-automations/reuse-workflows?learn=getting_started&learnProduct=actions
+[5] Reuse workflows https://docs.github.com/api/article?pathname=/en/actions/how-tos/reuse-automations/reuse-workflows
+[6] Reuse workflows - GitHub Enterprise Cloud Docs https://docs.github.com/en/enterprise-cloud@latest/actions/how-tos/reuse-automations/reuse-workflows
+[7] Workflow syntax for GitHub Actions - GitHub Docs https://astrogeology.usgs.gov/pygeoapi/docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
+[8] Reutilización de flujos de trabajo - Documentación de GitHub https://docs.github.com/es/actions/using-workflows/reusing-workflows?learn=getting_started&learnProduct=actions
+[9] Повторное использование рабочих процессов - Документация по GitHub https://docs.github.com/ru/actions/how-tos/reuse-automations/reuse-workflows?learn=getting_started&learnProduct=actions

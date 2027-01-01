@@ -1,5 +1,9 @@
 ## [0.1.27](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.26...v0.1.27) (2027-01-01)
 
+## 2027-01-01 — PR #135: Create services/supabase_storage.py (@zyntromedia)
+- Merge commit: `5c4a0f91fc2b98b84c90c4624475a7f60b403e3c`
+
+
 ## [0.1.26](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.25...v0.1.26) (2027-01-01)
 
 ## [0.1.25](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.24...v0.1.25) (2027-01-01)

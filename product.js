@@ -1,58 +1,110 @@
+const STORAGE_KEYS = Object.freeze({
+  artifacts: 'artifacts',
+  history: 'studio_history',
+});
+
+function readStorageArray(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStorageArray(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function formatLocalYYYYMMDD(date = new Date()) {
+  const year = date.getFullYear().toString();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}${month}${day}`;
+}
+
+function sanitizeSegment(value, fallback, maxLen = 30) {
+  const cleaned = String(value ?? '')
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^a-zA-Z0-9_-ก-ฮะ-์]/g, '')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, maxLen);
+  return cleaned || fallback;
+}
+
 /**
- * Generate a product filename from the selected category and brand, display it in the page, and record it in artifacts and history.
- *
- * Reads values from #categorySelect and #brandInput, builds a filename in the format `YYYYMMDD-category-brand` (using the current date), sets that string as the textContent of #output, calls saveToLocalStorage(filename), and calls saveToHistory(...) with `{ name, category, brand, createdAt }` where `createdAt` is the current locale timestamp.
+ * Generate a product filename from #categorySelect and #brandInput,
+ * display it in #output, and record it in artifacts and studio_history.
  */
 function generateProduct() {
-  const category = document.getElementById("categorySelect").value;
-  const brand = document.getElementById("brandInput").value;
-  const date = new Date();
-  const formattedDate = date.toISOString().slice(0,10).replace(/-/g,"");
+  const categoryEl = document.getElementById('categorySelect');
+  const brandEl = document.getElementById('brandInput');
+  const outputEl = document.getElementById('output');
 
-  const filename = `${formattedDate}-${category}-${brand}`;
+  const rawCategory = categoryEl?.value ?? 'Product';
+  const rawBrand = brandEl?.value ?? 'Brand';
 
-  // แสดงผลลัพธ์บนหน้า product.html
-  document.getElementById("output").textContent = filename;
+  const category = sanitizeSegment(rawCategory, 'Product', 24);
+  const brand = sanitizeSegment(rawBrand, 'Brand', 24);
+  const now = new Date();
+  const createdAt = now.toISOString();
+  const filename = `${formatLocalYYYYMMDD(now)}-${category}-${brand}`;
 
-  // ✅ Save ลง LocalStorage
-  saveToLocalStorage(filename);
+  if (outputEl) {
+    outputEl.textContent = filename;
+  }
 
-  // ✅ Save ลง History
+  saveToLocalStorage(filename, createdAt);
   saveToHistory({
     name: filename,
     category,
     brand,
-    createdAt: new Date().toLocaleString()
+    createdAt,
   });
+
+  return filename;
 }
 
 /**
- * Appends an artifact record to the "artifacts" entry in localStorage.
- *
- * Adds an object with `name` set to the provided filename and `createdAt` set to the current locale timestamp to the stored "artifacts" array, creating the array if it does not exist.
- * @param {string} filename - The artifact filename to record (e.g., formatted as `YYYYMMDD-category-brand`).
+ * Append an artifact record to the "artifacts" list in localStorage.
  */
-function saveToLocalStorage(filename) {
-  let artifacts = JSON.parse(localStorage.getItem("artifacts")) || [];
+function saveToLocalStorage(filename, createdAt = new Date().toISOString()) {
+  const safeName = String(filename ?? '').trim();
+  if (!safeName) return;
 
+  const artifacts = readStorageArray(STORAGE_KEYS.artifacts);
   artifacts.push({
-    name: filename,
-    createdAt: new Date().toLocaleString()
+    name: safeName,
+    createdAt,
   });
 
-  localStorage.setItem("artifacts", JSON.stringify(artifacts));
+  writeStorageArray(STORAGE_KEYS.artifacts, artifacts.slice(-500));
 }
 
 /**
- * Persist a new history entry to the "studio_history" list in localStorage.
- *
- * Prepends the provided entry to the stored history, keeps only the most recent 50 entries,
- * and writes the updated list back under the "studio_history" key.
- *
- * @param {{name: string, category?: string, brand?: string, createdAt?: string}} data - History entry to add. Expected properties: `name` (filename), optional `category`, optional `brand`, and optional `createdAt` (localized timestamp).
+ * Prepend a new history entry to "studio_history" and keep the latest 50 entries.
  */
 function saveToHistory(data) {
-  let history = JSON.parse(localStorage.getItem("studio_history")) || [];
-  history.unshift(data); // เพิ่มข้อมูลใหม่ไว้บนสุด
-  localStorage.setItem("studio_history", JSON.stringify(history.slice(0, 50))); // เก็บแค่ 50 รายการล่าสุด
+  if (!data || typeof data !== 'object') return;
+
+  const entry = {
+    name: String(data.name ?? '').trim(),
+    category: data.category ? String(data.category) : undefined,
+    brand: data.brand ? String(data.brand) : undefined,
+    createdAt: data.createdAt || new Date().toISOString(),
+  };
+  if (!entry.name) return;
+
+  const history = readStorageArray(STORAGE_KEYS.history);
+  history.unshift(entry);
+  writeStorageArray(STORAGE_KEYS.history, history.slice(0, 50));
 }

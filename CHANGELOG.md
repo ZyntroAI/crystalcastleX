@@ -1,5 +1,9 @@
 ## [0.1.21](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.20...v0.1.21) (2027-01-01)
 
+## 2027-01-01 — PR #118: Create middleware.ts (@zyntromedia)
+- Merge commit: `985fb2798e579bf49107eaecd1868098beba5477`
+
+
 ## [0.1.20](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.19...v0.1.20) (2027-01-01)
 
 ## [0.1.19](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.18...v0.1.19) (2027-01-01)

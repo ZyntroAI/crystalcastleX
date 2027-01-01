@@ -1,0 +1,95 @@
+Write a bash script to generate this folder structure
+
+The script is ready and also saved as `create-react-structure.sh`. It creates the full feature-first layout and skips any file that already exists, so it's safe to rerun.[1]
+
+## Usage
+
+```bash
+chmod +x create-react-structure.sh
+./create-react-structure.sh my-app
+```
+
+If you omit the name, it defaults to `react-app`.
+
+## Script
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+
+PROJECT_DIR="${1:-react-app}"
+
+if [[ -e "$PROJECT_DIR" && ! -d "$PROJECT_DIR" ]]; then
+  echo "Error: '$PROJECT_DIR' exists and is not a directory." >&2
+  exit 1
+fi
+
+echo "Creating React project structure in '$PROJECT_DIR'..."
+
+directories=(
+  "public"
+  "src/app"
+  "src/components/ui/Button"
+  "src/components/ui/Input"
+  "src/components/layout"
+  "src/features/auth/components"
+  "src/features/auth/hooks"
+  "src/features/auth/api"
+  "src/features/dashboard/components"
+  "src/features/dashboard/hooks"
+  "src/features/dashboard/api"
+  "src/hooks"
+  "src/lib"
+  "src/styles"
+  "src/types"
+  "src/test"
+  "tests/e2e"
+)
+
+for dir in "${directories[@]}"; do
+  mkdir -p "$PROJECT_DIR/$dir"
+done
+
+files=(
+  "public/favicon.svg"
+  "src/app/main.tsx"
+  "src/app/App.tsx"
+  "src/app/providers.tsx"
+  "src/components/ui/Button/Button.tsx"
+  "src/components/ui/Button/Button.test.tsx"
+  "src/components/ui/Button/index.ts"
+  "src/components/layout/Header.tsx"
+  "src/components/layout/Sidebar.tsx"
+  "src/features/auth/types.ts"
+  "src/features/auth/utils.ts"
+  "src/lib/api-client.ts"
+  "src/lib/format.ts"
+  "src/styles/globals.css"
+  "src/styles/tokens.css"
+  "src/test/setup.ts"
+  ".env.example"
+  ".prettierignore"
+  "eslint.config.mjs"
+  "package.json"
+  "prettier.config.mjs"
+  "tsconfig.json"
+  "vite.config.ts"
+  "README.md"
+)
+
+for file in "${files[@]}"; do
+  target="$PROJECT_DIR/$file"
+  if [[ -e "$target" ]]; then
+    echo "Skipped existing: $file"
+  else
+    touch "$target"
+  fi
+done
+
+echo "Done. Structure created at: $PROJECT_DIR"
+```
+
+The script exits on any error via `set -euo pipefail`, guards against a non-directory path collision, and only creates missing files. It does not overwrite `package.json`, configs, or source files you've already written.
+
+การอ้างอิง:
+[1] React + TypeScript Style Guide https://react-typescript-style-guide.com/

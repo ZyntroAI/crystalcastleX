@@ -283,6 +283,21 @@ curl.exe http://127.0.0.1:8123/api/c0 -H "X-C0-Gate: local-dev-key"
 - รายละเอียดการต่อ Supabase และการแก้ปัญหา Docker engine อยู่ใน `BACKEND_SETUP.md`
 - ดู `SECURITY.md` และ `CONTRIBUTING.md` ก่อนส่งการเปลี่ยนแปลงกลับเข้า repo
 
+## Governance, CI/CD และ Health Contract
+
+- **Health Check Standard:** `GET /api/health` ต้องคืน `200`, `status: "ok"`, `sha` (commit/build SHA), และ header `Cache-Control: no-store` เพื่อใช้ตรวจ SHA parity และกัน edge cache ค้างหลัง deploy
+- **Workflows:**
+  - `ci.yml` — ตรวจ `ruff`, `pyright`, `pytest`, `pnpm`/`turbo`, repo guards และ PR checklist
+  - `docs-validate.yml` — ตรวจเอกสารใน PR และมี scheduled job แยกสำหรับ audit ลิงก์ทั้ง repo
+  - `sync-after-merge.yml` — sync หลัง merge บน `main`, deploy และรัน post-deploy smoke test
+  - `pr-status-report.yml` — สรุปสถานะ OPEN PR (แยก Draft กับ Ready-for-Review)
+- **เอกสารกำกับดูแล:** ดู [CONTRIBUTING.md](./CONTRIBUTING.md), [SECURITY.md](./SECURITY.md), [CHANGELOG.md](./CHANGELOG.md) และ `.github/CODEOWNERS`
+
+
 ## License
 
 อ้างอิงจากไฟล์ [`LICENSE`](./LICENSE) ในโปรเจกต์
+
+# เรียก C0 Gate (ไม่ส่ง header จะได้ 401)
+curl.exe -sS http://127.0.0.1:8123/api/c0 -H "X-C0-Gate: local-dev-key"
+

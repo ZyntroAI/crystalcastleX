@@ -1,0 +1,149 @@
+How to trigger workflows on pull requests too
+
+Add the `pull_request` event alongside `push`. By default it runs when a PR is opened, updated with new commits, or reopened.[1]
+
+## Basic Setup
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+```
+
+This runs CI when code is pushed to `main` and when a PR targets `main`. The `pull_request.branches` filter matches the **base** branch, meaning the branch being merged into, not the contributor's branch.
+
+## Include Draft and Ready-for-Review Events
+
+```yaml
+on:
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+```
+
+- `opened` — PR created.
+- `synchronize` — new commits pushed to the PR.
+- `reopened` — closed PR reopened.
+- `ready_for_review` — draft converted to ready.
+
+Without a `types` list, only `opened`, `synchronize`, and `reopened` fire. A draft PR converted to ready won't trigger a run unless you add `ready_for_review`.[1]
+
+## Skip Draft PRs at the Job Level
+
+```yaml
+jobs:
+  test:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm run check
+```
+
+This avoids running expensive jobs on drafts while keeping the workflow subscribed to all PR activity.
+
+## Add Path Filters
+
+```yaml
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+```
+
+Like `push`, `pull_request` supports `paths` and `paths-ignore`.
+
+## Avoid Duplicate Runs
+
+A common mistake is triggering on every branch push and on pull requests:
+
+```yaml
+on:
+  push:          # runs on every branch
+  pull_request:  # runs again for the PR
+```
+
+That produces two runs for each PR update. Restrict `push` to `main` or release branches and let `pull_request` handle feature branches:
+
+```yaml
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    branches: [main]
+```
+
+## Combine With Concurrency
+
+Cancel superseded runs when a PR is updated:
+
+```yaml
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+This is especially useful for PR workflows where several pushes arrive in quick succession.
+
+## Fork Pull Requests
+
+PRs from forks do trigger `pull_request` workflows in the base repository, but secrets are not passed to the runner, with the exception of `GITHUB_TOKEN`. The token is read-only for fork PRs.[2]
+
+That means fork PRs can run installs, linting, type checks, and tests, but cannot deploy or access environment secrets. Keep deployment jobs on `push` to trusted branches.
+
+## Avoid pull_request_target for Untrusted Code
+
+`pull_request_target` runs in the context of the base branch and can access secrets and a write token, even for forks. It's intended for tasks like labeling or commenting, not for checking out and executing untrusted PR code. Running `npm install` or build scripts from a fork under `pull_request_target` exposes secrets and the token.
+
+If you need to comment on fork PRs, use `pull_request_target` with no checkout of the PR head and minimal permissions.
+
+## Recommended Trigger Block
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+      - 'release/**'
+    tags:
+      - 'v*.*.*'
+
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+```
+
+This runs CI on PRs and mainline pushes, publishes on version tags, limits token permissions, and cancels outdated runs.
+
+การอ้างอิง:
+[1] Events that trigger workflows - GitHub Docs https://docs.github.com/actions/using-workflows/events-that-trigger-workflows
+[2] pull_request_review https://docs-internal.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+[3] События, инициирующие рабочие процессы - GitHub Enterprise Server 3.12 Docs https://docs.github.com/ru/enterprise-server@3.12/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows
+[4] How to Trigger Workflows on Pull Requests https://oneuptime.com/blog/post/2025-12-20-github-actions-pull-request-triggers/view
+[5] Events that trigger workflows - GitHub Enterprise Server 3.16 Docs https://docs.github.com/en/enterprise-server@3.16/actions/reference/workflows-and-actions/events-that-trigger-workflows
+[6] GitHub Actions triggers: push, pull_request & schedule https://runs-on.com/github-actions/triggers/

@@ -1,0 +1,142 @@
+Combine success and failure status in needs
+
+Combine results with `needs.<job>.result`, `contains(needs.*.result, ...)`, and logical operators. Add a status function like `failure()` or `!cancelled()` whenever the job must run after a failure.
+
+## Any Failure Among Dependencies
+
+```yaml
+  notify:
+    needs: [lint, test, build]
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/notify-failure.sh
+```
+
+`failure()` is true when any ancestor job fails. It also overrides the default `success()` requirement.
+
+## Specific Success and Failure Combination
+
+```yaml
+  rollback:
+    needs: [build, deploy]
+    if: ${{ failure() && needs.build.result == 'success' && needs.deploy.result == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/rollback.sh
+```
+
+This runs only when the build succeeded but the deploy failed. `failure()` is required; without a status function, GitHub applies an implicit `success()` check and the job would never run after a failure.[1]
+
+## Any Failure Without Treating Cancellation as Failure
+
+```yaml
+  report:
+    needs: [lint, test, build]
+    if: ${{ !cancelled() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/report.sh
+```
+
+`contains` checks the array of direct dependency results. `!cancelled()` prevents the implicit success requirement and avoids running after cancellation.
+
+## Run After Success or Failure
+
+```yaml
+  summary:
+    needs: [lint, test, build]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "lint:  ${{ needs.lint.result }}"
+          echo "test:  ${{ needs.test.result }}"
+          echo "build: ${{ needs.build.result }}"
+```
+
+This is the standard pattern for reporting or cleanup that should run in both outcomes.
+
+## All Dependencies Must Succeed
+
+```yaml
+  deploy:
+    needs: [lint, test, build]
+    if: ${{ success() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+`success()` is also the default, but writing it explicitly documents intent.
+
+Alternatively:
+
+```yaml
+    if: >-
+      needs.lint.result == 'success' &&
+      needs.test.result == 'success' &&
+      needs.build.result == 'success'
+```
+
+## Any Dependency Skipped
+
+```yaml
+  audit-skip:
+    needs: [lint, test, build]
+    if: ${{ !cancelled() && contains(needs.*.result, 'skipped') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "A required job was skipped"
+```
+
+Useful for catching branch or label conditions that unexpectedly skipped a required stage.
+
+## Mixed Matrix Results
+
+```yaml
+  notify:
+    needs: test
+    if: ${{ !cancelled() && needs.test.result == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "At least one matrix leg failed"
+```
+
+A matrix job's overall result is `failure` if any non-experimental leg fails.
+
+## Combine Multiple Statuses
+
+```yaml
+  cleanup:
+    needs: [deploy, smoke]
+    if: ${{ !cancelled() && (needs.deploy.result == 'failure' || needs.smoke.result == 'failure') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/cleanup.sh
+```
+
+Parentheses keep the logic readable.
+
+## Logging the Combined Results
+
+```yaml
+      - name: Print dependency results
+        if: ${{ !cancelled() }}
+        run: echo "${{ join(needs.*.result, ', ') }}"
+```
+
+`join` produces something like `success, failure, success`.
+
+## Common Mistakes
+
+- Writing `if: needs.test.result == 'failure'` without `failure()` or `!cancelled()`, which keeps the implicit success check and prevents the job from running.
+- Using `failure()` when you mean one specific job; it is true for any failed ancestor.
+- Using `contains(needs.*.result, 'failure')` when you also need transitive failures; `failure()` covers ancestors, the array covers direct dependencies.
+- Treating `skipped` as `failure`; they are distinct results.
+- Forgetting `always()` or `!cancelled()` on reporting jobs that must run after a failed dependency.
+
+For a release pipeline, the practical combination is: deploy only on `success()`, roll back on `failure() && needs.build.result == 'success' && needs.deploy.result == 'failure'`, and run notifications with `if: ${{ !cancelled() }}`.
+
+การอ้างอิง:
+[1] Evaluate expressions in workflows and actions - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/expressions

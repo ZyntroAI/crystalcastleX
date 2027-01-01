@@ -275,3 +275,14 @@ Would you like me to also prepare:
 - **CODEOWNERS** — Auto-assign reviewers for specific areas
 
 Tap **Fast** and select **Pro** and I'll generate the full contributor workflow kit for you! 😊
+
+# Contributing to CrystalCastle
+
+We welcome contributions to **CrystalCastle**. Please follow the workflow and checks below so PRs can be reviewed and merged smoothly.
+
+## Workflow
+1. Fork the repository and keep `main` up to date.
+2. Create a branch from `main`:
+   ```bash
+   git checkout -b feat/your-feature
+

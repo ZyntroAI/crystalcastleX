@@ -1,0 +1,14 @@
+min_version: 1.7.0
+
+commit-msg:
+  commands:
+    conventional:
+      run: bash .github/hooks/check-conventional-msg.sh "{1}"
+
+pre-push:
+  parallel: true
+  commands:
+    guard-workflows:
+      run: bash .github/hooks/guard-workflows.sh
+    smoke-unit:
+      run: bash .github/hooks/pre-push-smoke.sh

@@ -1,0 +1,192 @@
+How to share build artifacts between jobs
+
+Build once, upload the output with `upload-artifact`, then download it in dependent jobs with `download-artifact`. Artifacts persist for the workflow run and can be downloaded later from the run page.[1]
+
+## Build and Share `dist`
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run build
+
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+```
+
+`if-no-files-found: error` fails the job if the build produced nothing, which catches broken build scripts early.
+
+## Download in Another Job
+
+```yaml
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download build output
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+
+      - name: Deploy
+        run: ./deploy.sh dist
+```
+
+The `needs: build` dependency ensures the artifact exists before the download starts. Without it, the download can run before the upload finishes.
+
+## Use the Artifact in Multiple Jobs
+
+```yaml
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: npm ci
+      - run: npx playwright test
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: ./deploy.sh dist
+```
+
+Both `e2e` and `deploy` download the same artifact independently.
+
+## Download All Artifacts
+
+```yaml
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+```
+
+With no `name`, every artifact in the run is downloaded into its own subdirectory under `artifacts/`.
+
+## Matrix Builds
+
+Artifact names must be unique within a workflow run. Include the matrix value:
+
+```yaml
+  build:
+    strategy:
+      matrix:
+        node: [20, 22, 24]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-node-${{ matrix.node }}
+          path: dist/
+```
+
+Download them together:
+
+```yaml
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-node-*
+          path: combined
+          merge-multiple: true
+```
+
+`pattern` selects matching artifacts, and `merge-multiple: true` extracts them into one directory instead of separate subdirectories.[2]
+
+## Artifact Options
+
+- `name` — unique artifact name for the run.
+- `path` — file or directory to upload.
+- `if-no-files-found` — `warn`, `error`, or `ignore`.
+- `retention-days` — how long to keep it, subject to repository limits.
+- `compression-level` — `0` to `9`; higher is smaller but slower.
+- `include-hidden-files` — include dotfiles such as `.well-known`.
+
+## Artifacts vs Cache
+
+Use artifacts for files produced by a job that another job needs, such as `dist`, test reports, coverage, or binaries.[3]
+
+Use cache for dependencies and reusable intermediates that don't need to be inspected after the run.
+
+Don't use `actions/cache` to pass `dist` between jobs. Cache keys are shared across runs and branches, so a deploy job could restore an old build instead of the one from the current commit.
+
+## Version Compatibility
+
+Keep upload and download on compatible major versions. The v4 artifact actions use immutable, per-job artifacts, and both sides need to agree on naming.[4]
+
+If uploads succeed but downloads find nothing, check:
+
+- The job has `needs:` on the upload job.
+- The `name` values match exactly.
+- The artifact wasn't skipped by a conditional.
+- The upload step ran before the workflow failed.
+
+## Security and Retention
+
+- Artifacts are visible to anyone who can read the repository's Actions runs.
+- Don't upload `.env` files, credentials, or tokens.
+- Set `retention-days` to the shortest useful period.
+- Artifacts count toward repository storage.
+- Fork PR artifacts are isolated to that PR's run.
+
+For your React project, upload `dist/` from the build job, download it in the deploy job, and upload Playwright reports or coverage separately so they're available even when tests fail. Use `if: always()` on report uploads to capture failures.
+
+การอ้างอิง:
+[1] Store and share data with workflow artifacts https://docs.github.com/en/actions/tutorials/store-and-share-data
+[2] GitHub - actions/download-artifact https://github.com/actions/download-artifact?tab=readme-ov-file
+[3] Workflow artifacts - GitHub Docs https://docs.github.com/en/actions/concepts/workflows-and-actions/workflow-artifacts
+[4] Get started with v4 of GitHub Actions Artifacts https://blog.github.com/news-insights/product-news/get-started-with-v4-of-github-actions-artifacts/
+[5] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/actions/tutorials/store-and-share-data
+[6] Customize your workflow with environment variables and artifact data https://learn.microsoft.com/sl-si/training/modules/github-actions-ci/2b-github-actions-essential-features
+[7] upload-artifact/docs/MIGRATION.md at main https://code.forgejo.org/actions/upload-artifact/src/branch/main/docs/MIGRATION.md
+[8] Хранение и предоставление общего доступа к данным из рабочего процесса - GitHub Enterprise Cloud Docs https://docs.github.com/ru/enterprise-cloud@latest/actions/writing-workflows/choosing-what-your-workflow-does/storing-and-sharing-data-from-a-workflow?apiVersion=2022-11-28
+[9] More https://stackoverflow.com/a/77921797
+[10] Share Artifacts Between Jobs - Training | Microsoft Learn https://learn.microsoft.com/en-us/training/modules/learn-continuous-integration-github-actions/4-share-artifacts-between-jobs
+[11] actions/upload-artifact and download-artifact after the v4 rewrite https://latchkey.dev/learn/actions/upload-artifact.md
+[12] Essential features of GitHub Actions https://docs.github.com/en/enterprise-server@3.0/actions/learn-github-actions/essential-features-of-github-actions
+[13] Artifacts https://raw.githubusercontent.com/claylo/actionista/main/skills/actionista/references/patterns-artifacts.md
+[14] GitHub Actions – Artifacts v4 is now Generally Available https://blog.github.com/changelog/2023-12-14-github-actions-artifacts-v4-is-now-generally-available
+[15] Armazenando e compartilhando dados de um fluxo de trabalho https://docs.github.com/pt/enterprise-server@3.12/actions/writing-workflows/choosing-what-your-workflow-does/storing-and-sharing-data-from-a-workflow

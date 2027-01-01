@@ -1,0 +1,165 @@
+Skip a job when a specific condition is met
+
+Use `jobs.<job_id>.if` with an expression. If the condition is false, the job is marked skipped and none of its steps run.
+
+## Skip Draft Pull Requests
+
+```yaml
+jobs:
+  test:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: npm ci
+      - run: npm test
+```
+
+This is common when you want CI to run only after a PR is marked ready for review.
+
+## Run Only on the Default Branch
+
+```yaml
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+The inverse skips `main`:
+
+```yaml
+    if: github.ref != 'refs/heads/main'
+```
+
+## Skip Based on a Label
+
+```yaml
+jobs:
+  deploy:
+    if: ${{ !contains(github.event.pull_request.labels.*.name, 'do-not-deploy') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+The `*` wildcard collects all label names into an array, and `contains` checks for the blocking label.
+
+## Skip Fork Pull Requests
+
+```yaml
+jobs:
+  integration:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/integration-test.sh
+```
+
+This runs only when the PR comes from a branch in the same repository, not a fork. Useful for jobs that need secrets.
+
+## Skip When a Previous Job Failed
+
+```yaml
+jobs:
+  deploy:
+    needs: test
+    if: needs.test.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+Or skip when a specific job was skipped:
+
+```yaml
+    if: needs.test.result != 'skipped'
+```
+
+## Skip Based on Commit Message
+
+```yaml
+jobs:
+  build:
+    if: ${{ !contains(github.event.head_commit.message, '[skip build]') }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run build
+```
+
+For a simple skip of the entire workflow, GitHub also recognizes `[skip ci]`, `[ci skip]`, `[no ci]`, `[skip actions]`, and `[actions skip]` in the commit message or PR title.
+
+## Skip Based on Changed Files
+
+Job-level `if` cannot inspect changed files directly. Use a paths filter on the trigger:
+
+```yaml
+on:
+  pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+```
+
+Or add a lightweight changed-files job and gate the expensive job on its output.
+
+## Combine Conditions
+
+```yaml
+jobs:
+  deploy:
+    needs: build
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      needs.build.result == 'success' &&
+      !contains(github.event.head_commit.message, '[skip deploy]')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - run: ./deploy.sh
+```
+
+Use `>-` to fold a long condition across lines without introducing newlines into the expression.
+
+## Skipped Jobs and Dependencies
+
+If a job is skipped, jobs that depend on it are also skipped by default:
+
+```yaml
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - run: npm run build
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./deploy.sh
+```
+
+On a feature branch, `build` is skipped and `deploy` is skipped too. To make a dependent job run regardless, use a status function:
+
+```yaml
+  report:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: ./scripts/report.sh
+```
+
+## Common Mistakes
+
+- Forgetting that `if` conditions without a status function still require previous jobs to succeed.
+- Using `if: false` on a job that other jobs need, which skips the entire downstream chain.
+- Expecting a skipped job to fail the workflow; skipped jobs do not fail the run.
+- Trying to inspect changed files in a job-level `if` instead of using `paths` or a changes job.
+- Using `always()` when `!cancelled()` would be safer.
+
+For your React pipeline, skip expensive end-to-end tests on draft PRs, skip deployment outside `main`, and skip integration jobs on forks that lack secrets.
+

@@ -112,3 +112,9 @@
 - Status: closed
 - Updated: Fri Jan  1 18:20:14 UTC 2027
 
+## PR #94
+- Title: Update trivy-image-scan.yml
+- Author: zyntromedia
+- Status: closed
+- Updated: Fri Jan  1 18:21:08 UTC 2027
+

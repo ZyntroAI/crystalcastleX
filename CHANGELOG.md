@@ -1,5 +1,9 @@
 ## [0.1.27](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.26...v0.1.27) (2027-01-01)
 
+## 2027-01-01 — PR #134: Create lib/supabaseClient.ts (@zyntromedia)
+- Merge commit: `b5a2b8f7e1bff9e3944b9d05fdf78e0b8c05269c`
+
+
 ## [0.1.26](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.25...v0.1.26) (2027-01-01)
 
 ## [0.1.25](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.24...v0.1.25) (2027-01-01)

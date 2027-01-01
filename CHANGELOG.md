@@ -1,3 +1,11 @@
+## [0.1.0](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.36...v0.1.0) (2027-01-01)
+
+
+### Bug Fixes
+
+* align CI and Vitest configuration ([6ae003e](https://github.com/ZyntroAI/crystalcastleX/commit/6ae003e9f964111aa75f5def6b43c3fb4f2ae609))
+* repair GitHub Actions workflows ([b6bef59](https://github.com/ZyntroAI/crystalcastleX/commit/b6bef590bd3729b38cb7f8a60b9d2b6055fec232))
+
 ## [1.5.36](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.35...v1.5.36) (2026-10-12)
 
 ## [1.5.35](https://github.com/ZyntroAI/crystalcastleX/compare/v1.5.34...v1.5.35) (2026-10-12)
@@ -87,52 +95,4 @@
 ### Bug Fixes
 
 * **knowledge-base:** repair corrupted filenames and add JSX vs TSX guide ([#10](https://github.com/ZyntroAI/crystalcastleX/issues/10)) ([a102b7f](https://github.com/ZyntroAI/crystalcastleX/commit/a102b7f8ed58e38cf34302f8702a0eea85a8d37c))
-
-## PR #82
-- Title: Potential fix for code scanning alert no. 1: DOM text reinterpreted as HTML
-- Author: zyntromedia
-- Status: closed
-- Updated: Wed Nov 25 14:55:41 UTC 2026
-
-## PR #90
-- Title: Create vitest.setup.ts
-- Author: zyntromedia
-- Status: closed
-- Updated: Sat Dec 12 19:06:37 UTC 2026
-
-## PR #92
-- Title: Bump the npm_and_yarn group across 1 directory with 2 updates
-- Author: dependabot[bot]
-- Status: closed
-- Updated: Sat Dec 12 19:24:41 UTC 2026
-
-## PR #95
-- Title: Bump the npm_and_yarn group across 2 directories with 2 updates
-- Author: dependabot[bot]
-- Status: closed
-- Updated: Fri Jan  1 18:20:14 UTC 2027
-
-## PR #94
-- Title: Update trivy-image-scan.yml
-- Author: zyntromedia
-- Status: closed
-- Updated: Fri Jan  1 18:21:08 UTC 2027
-
-## PR #97
-- Title: Update CLAUDE.md
-- Author: zyntromedia
-- Status: closed
-- Updated: Fri Jan  1 18:25:39 UTC 2027
-
-## PR #101
-- Title: Create .github/instructions/backend.instructions.md
-- Author: zyntromedia
-- Status: closed
-- Updated: Fri Jan  1 18:44:49 UTC 2027
-
-## PR #102
-- Title: Create .github/workflows/agent_standard_guard.yaml
-- Author: zyntromedia
-- Status: closed
-- Updated: Fri Jan  1 18:46:05 UTC 2027
 

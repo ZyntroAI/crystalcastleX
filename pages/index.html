@@ -6,7 +6,6 @@
   <title>ClientHub MVP - CRM & Quote Generator</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
-    // Tailwind config for custom colors if needed
     tailwind.config = {
       theme: {
         extend: {
@@ -16,33 +15,42 @@
           }
         }
       }
-    }
+    };
   </script>
 </head>
 <body class="bg-gray-50 text-gray-800 font-sans min-h-screen">
 
   <!-- Navigation -->
-  <nav class="bg-primary text-white p-4 shadow-md flex justify-between items-center sticky top-0 z-50">
+  <nav class="bg-primary text-white p-4 shadow-md flex flex-wrap justify-between items-center gap-3 sticky top-0 z-50">
     <h1 class="text-xl font-bold flex items-center gap-2">
       <span>🚀</span> ClientHub MVP
     </h1>
-    <span class="text-xs bg-blue-700 px-3 py-1 rounded-full flex items-center gap-1">
-      <span class="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
-      Offline Ready
-    </span>
+    <div class="flex items-center gap-2">
+      <button id="exportBtn" type="button" class="text-xs bg-blue-800 hover:bg-blue-900 px-3 py-1.5 rounded transition">
+        Export JSON
+      </button>
+      <label class="text-xs bg-blue-800 hover:bg-blue-900 px-3 py-1.5 rounded transition cursor-pointer">
+        Import JSON
+        <input id="importInput" type="file" accept="application/json" class="hidden">
+      </label>
+      <span class="text-xs bg-blue-700 px-3 py-1 rounded-full flex items-center gap-1.5">
+        <span class="w-2 h-2 bg-green-400 rounded-full animate-pulse"></span>
+        Offline Ready
+      </span>
+    </div>
   </nav>
 
   <!-- Main Content -->
   <div class="max-w-6xl mx-auto p-4 grid grid-cols-1 lg:grid-cols-3 gap-6 mt-4">
-    
+
     <!-- Left Column: Client Management -->
     <div class="lg:col-span-2 space-y-6">
-      
+
       <!-- Add Client Form -->
       <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
         <h2 class="text-lg font-bold mb-4 flex items-center gap-2 text-primary">
           👤 Add New Client
-          <span class="text-xs font-normal text-gray-500 bg-gray-100 px-2 py-0.5 rounded">(Saves to Browser)</span>
+          <span class="text-xs font-normal text-gray-500 bg-gray-100 px-2 py-0.5 rounded">(LocalStorage)</span>
         </h2>
         <form id="clientForm" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
@@ -53,7 +61,7 @@
             <label for="clientCompany" class="block text-sm font-medium text-gray-600 mb-1">Company / บริษัท</label>
             <input type="text" id="clientCompany" placeholder="ABC Corp / บริษัท เอ บี ซี" class="p-2 border rounded w-full focus:ring-2 focus:ring-primary focus:outline-none">
           </div>
-          <div>
+          <div class="sm:col-span-2">
             <label for="clientEmail" class="block text-sm font-medium text-gray-600 mb-1">Email / อีเมล</label>
             <input type="email" id="clientEmail" placeholder="john@example.com" class="p-2 border rounded w-full focus:ring-2 focus:ring-primary focus:outline-none">
           </div>
@@ -67,7 +75,15 @@
 
       <!-- Client Directory Table -->
       <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-200">
-        <h2 class="text-lg font-bold mb-4 text-gray-700">📋 Client Directory</h2>
+        <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
+          <h2 class="text-lg font-bold text-gray-700">📋 Client Directory</h2>
+          <input
+            type="search"
+            id="searchInput"
+            placeholder="Search name, company, email..."
+            class="p-2 border rounded text-sm w-full sm:w-64 focus:ring-2 focus:ring-primary focus:outline-none"
+          >
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead>
@@ -78,9 +94,7 @@
                 <th class="p-3 font-semibold text-right">Action</th>
               </tr>
             </thead>
-            <tbody id="clientTableBody" class="text-sm">
-              <!-- Rows injected via JS -->
-            </tbody>
+            <tbody id="clientTableBody" class="text-sm"></tbody>
           </table>
           <div id="emptyState" class="text-center py-8 text-gray-400 hidden">
             No clients found. Add one above!
@@ -102,14 +116,14 @@
 
         <div class="space-y-4">
           <div>
-            <label class="block text-sm font-medium text-gray-600 mb-1" id="lblTarget">Target Client</label>
+            <label for="quoteClientSelect" class="block text-sm font-medium text-gray-600 mb-1" id="lblTarget">Target Client</label>
             <select id="quoteClientSelect" class="w-full p-2 border rounded bg-white focus:ring-2 focus:ring-primary focus:outline-none">
               <option value="">Select a client...</option>
             </select>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-gray-600 mb-1" id="lblService">Service Scope</label>
+            <label for="serviceSelect" class="block text-sm font-medium text-gray-600 mb-1" id="lblService">Service Scope</label>
             <select id="serviceSelect" class="w-full p-2 border rounded bg-white focus:ring-2 focus:ring-primary focus:outline-none">
               <option value="web" data-en="Web Development" data-th="พัฒนาเว็บไซต์">Web Development / พัฒนาเว็บไซต์</option>
               <option value="design" data-en="UI/UX Design" data-th="ออกแบบ UI/UX">UI/UX Design / ออกแบบ UI/UX</option>
@@ -117,12 +131,23 @@
             </select>
           </div>
 
-          <div>
-            <label class="block text-sm font-medium text-gray-600 mb-1" id="lblCost">Estimated Cost (THB)</label>
-            <input type="number" id="quoteCost" value="50000" class="w-full p-2 border rounded focus:ring-2 focus:ring-primary focus:outline-none">
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label for="quoteCost" class="block text-sm font-medium text-gray-600 mb-1" id="lblCost">Cost (THB)</label>
+              <input type="number" id="quoteCost" value="50000" min="0" step="100" class="w-full p-2 border rounded focus:ring-2 focus:ring-primary focus:outline-none">
+            </div>
+            <div>
+              <label for="quoteDiscount" class="block text-sm font-medium text-gray-600 mb-1" id="lblDiscount">Discount (%)</label>
+              <input type="number" id="quoteDiscount" value="0" min="0" max="100" step="1" class="w-full p-2 border rounded focus:ring-2 focus:ring-primary focus:outline-none">
+            </div>
           </div>
 
-          <button id="generateQuoteBtn" class="w-full bg-secondary hover:bg-green-700 text-white font-medium py-2 rounded transition shadow-sm">
+          <label class="flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+            <input type="checkbox" id="includeVat" class="rounded border-gray-300 text-primary focus:ring-primary" checked>
+            <span id="lblVat">Include VAT 7%</span>
+          </label>
+
+          <button id="generateQuoteBtn" type="button" class="w-full bg-secondary hover:bg-green-700 text-white font-medium py-2 rounded transition shadow-sm">
             Generate Output
           </button>
         </div>
@@ -131,7 +156,7 @@
         <div class="mt-6 p-4 bg-gray-50 border rounded-lg hidden" id="quoteOutputBox">
           <div class="flex justify-between items-center mb-2">
             <span class="text-xs font-bold text-gray-400 uppercase tracking-wider">Generated Text</span>
-            <button id="copyBtn" class="text-xs text-primary hover:underline font-semibold">Copy Text</button>
+            <button id="copyBtn" type="button" class="text-xs text-primary hover:underline font-semibold">Copy Text</button>
           </div>
           <p id="quoteText" class="text-sm text-gray-700 whitespace-pre-line bg-white p-3 border rounded shadow-inner font-mono text-xs leading-relaxed"></p>
         </div>
@@ -139,175 +164,307 @@
     </div>
   </div>
 
-  <!-- Toast Notification (Hidden by default) -->
+  <!-- Toast Notification -->
   <div id="toast" class="fixed bottom-4 right-4 bg-gray-800 text-white px-4 py-2 rounded shadow-lg transform translate-y-20 opacity-0 transition-all duration-300 z-50">
     Copied to clipboard!
   </div>
 
-  <!-- JavaScript Logic -->
   <script>
-    // --- State Management ---
-    let clients = JSON.parse(localStorage.getItem('clientHubClients')) || [];
+    const STORAGE_KEY = 'clientHubClients_v1';
+
+    function loadClients() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        if (!Array.isArray(parsed)) return [];
+        return parsed.map((c) => ({
+          id: typeof c.id === 'string' && c.id ? c.id : crypto.randomUUID(),
+          name: String(c.name ?? ''),
+          company: String(c.company ?? ''),
+          email: String(c.email ?? ''),
+        }));
+      } catch {
+        return [];
+      }
+    }
+
+    let clients = loadClients();
     let currentLang = 'en';
 
-    // --- DOM Elements ---
     const clientForm = document.getElementById('clientForm');
     const clientTableBody = document.getElementById('clientTableBody');
     const emptyState = document.getElementById('emptyState');
+    const searchInput = document.getElementById('searchInput');
     const quoteClientSelect = document.getElementById('quoteClientSelect');
     const langToggle = document.getElementById('langToggle');
     const quoteOutputBox = document.getElementById('quoteOutputBox');
     const quoteText = document.getElementById('quoteText');
     const copyBtn = document.getElementById('copyBtn');
+    const exportBtn = document.getElementById('exportBtn');
+    const importInput = document.getElementById('importInput');
+    const generateQuoteBtn = document.getElementById('generateQuoteBtn');
     const toast = document.getElementById('toast');
 
-    // --- Translations ---
     const translations = {
       en: {
-        lblTarget: "Target Client",
-        lblService: "Service Scope",
-        lblCost: "Estimated Cost (THB)",
-        generate: "Generate Output",
-        copy: "Copy Text",
-        emptyClient: "No clients found. Add one above!",
-        quoteTemplate: (name, company, service, cost) => 
-          `Dear ${name} ${company ? '(' + company + ')' : ''},\n\n` +
+        lblTarget: 'Target Client',
+        lblService: 'Service Scope',
+        lblCost: 'Cost (THB)',
+        lblDiscount: 'Discount (%)',
+        lblVat: 'Include VAT 7%',
+        generate: 'Generate Output',
+        copy: 'Copy Text',
+        emptyClient: 'No clients found. Add one above!',
+        deleteLabel: 'Delete',
+        copied: 'Copied to clipboard!',
+        saved: 'Client saved!',
+        selectClientFirst: 'Please select a client first.',
+        quoteTemplate: ({ name, company, service, subtotal, discountAmt, vatAmt, total, discountPct, hasVat }) =>
+          `Dear ${name}${company ? ` (${company})` : ''},\n\n` +
           `Thank you for your interest in our ${service} services.\n` +
-          `Based on our discussion, we estimate the cost to be approximately ${cost.toLocaleString()} THB.\n\n` +
-          `Please let us know if you would like to proceed.\n\n` +
-          `Best regards,\nClientHub Team`
+          `Subtotal: ${subtotal.toLocaleString()} THB\n` +
+          (discountPct > 0 ? `Discount (${discountPct}%): -${discountAmt.toLocaleString()} THB\n` : '') +
+          (hasVat ? `VAT (7%): ${vatAmt.toLocaleString(undefined, { maximumFractionDigits: 2 })} THB\n` : '') +
+          `Estimated Total: ${total.toLocaleString(undefined, { maximumFractionDigits: 2 })} THB\n\n` +
+          `Please let us know if you would like to proceed.\n\nBest regards,\nClientHub Team`,
       },
       th: {
-        lblTarget: "ลูกค้าเป้าหมาย",
-        lblService: "ขอบเขตบริการ",
-        lblCost: "ค่าใช้จ่ายโดยประมาณ (บาท)",
-        generate: "สร้างข้อความ",
-        copy: "คัดลอก",
-        emptyClient: "ไม่พบรายชื่อลูกค้า กรุณาเพิ่มด้านบน",
-        quoteTemplate: (name, company, service, cost) => 
-          `เรียน ${name} ${company ? '(' + company + ')' : ''},\n\n` +
+        lblTarget: 'ลูกค้าเป้าหมาย',
+        lblService: 'ขอบเขตบริการ',
+        lblCost: 'ค่าใช้จ่าย (บาท)',
+        lblDiscount: 'ส่วนลด (%)',
+        lblVat: 'รวม VAT 7%',
+        generate: 'สร้างข้อความ',
+        copy: 'คัดลอก',
+        emptyClient: 'ไม่พบรายชื่อลูกค้า กรุณาเพิ่มด้านบน',
+        deleteLabel: 'ลบ',
+        copied: 'คัดลอกไปยังคลิปบอร์ดแล้ว',
+        saved: 'บันทึกลูกค้าเรียบร้อยแล้ว',
+        selectClientFirst: 'กรุณาเลือกลูกค้าก่อน',
+        quoteTemplate: ({ name, company, service, subtotal, discountAmt, vatAmt, total, discountPct, hasVat }) =>
+          `เรียน ${name}${company ? ` (${company})` : ''},\n\n` +
           `ขอบคุณที่สนใจบริการ ${service} ของเรา\n` +
-          `จากการพูดคุย เราประมาณการค่าใช้จ่ายไว้ที่ ${cost.toLocaleString()} บาท\n\n` +
-          `กรุณาแจ้งให้เราทราบหากท่านต้องการดำเนินการต่อ\n\n` +
-          `ขอแสดงความนับถือ\nทีม ClientHub`
-      }
+          `ยอดก่อนหักส่วนลด: ${subtotal.toLocaleString()} บาท\n` +
+          (discountPct > 0 ? `ส่วนลด (${discountPct}%): -${discountAmt.toLocaleString()} บาท\n` : '') +
+          (hasVat ? `ภาษีมูลค่าเพิ่ม (7%): ${vatAmt.toLocaleString(undefined, { maximumFractionDigits: 2 })} บาท\n` : '') +
+          `ยอดประเมินสุทธิ: ${total.toLocaleString(undefined, { maximumFractionDigits: 2 })} บาท\n\n` +
+          `กรุณาแจ้งให้เราทราบหากท่านต้องการดำเนินการต่อ\n\nขอแสดงความนับถือ\nทีม ClientHub`,
+      },
     };
 
-    // --- Functions ---
+    function showToast(message) {
+      toast.textContent = message;
+      toast.classList.remove('translate-y-20', 'opacity-0');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => {
+        toast.classList.add('translate-y-20', 'opacity-0');
+      }, 2000);
+    }
 
     function saveClients() {
-      localStorage.setItem('clientHubClients', JSON.stringify(clients));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(clients));
       renderTable();
       updateClientDropdown();
     }
 
     function renderTable() {
-      clientTableBody.innerHTML = '';
-      if (clients.length === 0) {
+      const q = searchInput.value.trim().toLowerCase();
+      const filtered = clients.filter((c) =>
+        [c.name, c.company, c.email].some((v) => v.toLowerCase().includes(q))
+      );
+
+      clientTableBody.textContent = '';
+      if (filtered.length === 0) {
         emptyState.classList.remove('hidden');
         return;
       }
       emptyState.classList.add('hidden');
 
-      clients.forEach((client, index) => {
+      const t = translations[currentLang];
+      filtered.forEach((client) => {
         const row = document.createElement('tr');
-        row.className = "border-b hover:bg-gray-50 transition";
-        row.innerHTML = `
-          <td class="p-3 font-medium text-gray-800">${client.name}</td>
-          <td class="p-3 text-gray-600">${client.company || '-'}</td>
-          <td class="p-3 text-gray-600">${client.email || '-'}</td>
-          <td class="p-3 text-right">
-            <button onclick="deleteClient(${index})" class="text-red-500 hover:text-red-700 text-xs font-semibold">Delete</button>
-          </td>
-        `;
+        row.className = 'border-b hover:bg-gray-50 transition';
+
+        const tdName = document.createElement('td');
+        tdName.className = 'p-3 font-medium text-gray-800';
+        tdName.textContent = client.name;
+
+        const tdCompany = document.createElement('td');
+        tdCompany.className = 'p-3 text-gray-600';
+        tdCompany.textContent = client.company || '-';
+
+        const tdEmail = document.createElement('td');
+        tdEmail.className = 'p-3 text-gray-600';
+        tdEmail.textContent = client.email || '-';
+
+        const tdAction = document.createElement('td');
+        tdAction.className = 'p-3 text-right';
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'text-red-500 hover:text-red-700 text-xs font-semibold';
+        delBtn.textContent = t.deleteLabel;
+        delBtn.addEventListener('click', () => deleteClient(client.id));
+
+        tdAction.appendChild(delBtn);
+        row.append(tdName, tdCompany, tdEmail, tdAction);
         clientTableBody.appendChild(row);
       });
     }
 
     function updateClientDropdown() {
+      const previousId = quoteClientSelect.value;
       quoteClientSelect.innerHTML = '<option value="">Select a client...</option>';
-      clients.forEach((client, index) => {
+      clients.forEach((client) => {
         const option = document.createElement('option');
-        option.value = index;
-        option.textContent = `${client.name} ${client.company ? `- ${client.company}` : ''}`;
+        option.value = client.id;
+        option.textContent = `${client.name}${client.company ? ` - ${client.company}` : ''}`;
         quoteClientSelect.appendChild(option);
       });
+      if (clients.some((c) => c.id === previousId)) {
+        quoteClientSelect.value = previousId;
+      }
     }
 
-    function deleteClient(index) {
-      if(confirm('Are you sure you want to delete this client?')) {
-        clients.splice(index, 1);
-        saveClients();
-      }
+    function deleteClient(id) {
+      const msg = currentLang === 'en' ? 'Delete this client?' : 'ต้องการลบลูกค้ารายนี้หรือไม่?';
+      if (!confirm(msg)) return;
+      clients = clients.filter((c) => c.id !== id);
+      saveClients();
     }
 
     function generateQuote() {
-      const clientIndex = quoteClientSelect.value;
-      if (clientIndex === "") {
-        alert(currentLang === 'en' ? "Please select a client first." : "กรุณาเลือกลูกค้าก่อน");
+      const clientId = quoteClientSelect.value;
+      const client = clients.find((c) => c.id === clientId);
+      if (!client) {
+        showToast(translations[currentLang].selectClientFirst);
         return;
       }
 
-      const client = clients[clientIndex];
       const serviceSelect = document.getElementById('serviceSelect');
       const selectedOption = serviceSelect.options[serviceSelect.selectedIndex];
-      const serviceName = selectedOption.getAttribute(`data-${currentLang}`);
-      const cost = parseInt(document.getElementById('quoteCost').value) || 0;
+      const serviceName = selectedOption.getAttribute(`data-${currentLang}`) || selectedOption.textContent;
 
-      const template = translations[currentLang].quoteTemplate;
-      quoteText.textContent = template(client.name, client.company, serviceName, cost);
-      
+      const subtotal = Math.max(0, Number(document.getElementById('quoteCost').value) || 0);
+      const discountPct = Math.min(100, Math.max(0, Number(document.getElementById('quoteDiscount').value) || 0));
+      const hasVat = document.getElementById('includeVat').checked;
+
+      const discountAmt = subtotal * (discountPct / 100);
+      const afterDiscount = subtotal - discountAmt;
+      const vatAmt = hasVat ? afterDiscount * 0.07 : 0;
+      const total = afterDiscount + vatAmt;
+
+      quoteText.textContent = translations[currentLang].quoteTemplate({
+        name: client.name,
+        company: client.company,
+        service: serviceName,
+        subtotal,
+        discountAmt,
+        vatAmt,
+        total,
+        discountPct,
+        hasVat,
+      });
       quoteOutputBox.classList.remove('hidden');
-    }
-
-    function showToast() {
-      toast.classList.remove('translate-y-20', 'opacity-0');
-      setTimeout(() => {
-        toast.classList.add('translate-y-20', 'opacity-0');
-      }, 2000);
     }
 
     function toggleLanguage() {
       currentLang = langToggle.value;
       const t = translations[currentLang];
 
-      // Update Labels
       document.getElementById('lblTarget').textContent = t.lblTarget;
       document.getElementById('lblService').textContent = t.lblService;
       document.getElementById('lblCost').textContent = t.lblCost;
-      document.getElementById('generateQuoteBtn').textContent = t.generate;
+      document.getElementById('lblDiscount').textContent = t.lblDiscount;
+      document.getElementById('lblVat').textContent = t.lblVat;
+      generateQuoteBtn.textContent = t.generate;
       copyBtn.textContent = t.copy;
       emptyState.textContent = t.emptyClient;
 
-      // Re-render dropdowns to show translated service names
       const serviceSelect = document.getElementById('serviceSelect');
-      Array.from(serviceSelect.options).forEach(opt => {
-        opt.textContent = `${opt.getAttribute(`data-${currentLang}`)} / ${opt.getAttribute(`data-${currentLang === 'en' ? 'th' : 'en'}`)}`;
+      Array.from(serviceSelect.options).forEach((opt) => {
+        const primary = opt.getAttribute(`data-${currentLang}`);
+        const secondary = opt.getAttribute(`data-${currentLang === 'en' ? 'th' : 'en'}`);
+        opt.textContent = `${primary} / ${secondary}`;
       });
 
-      // Re-render table if needed (for language specific formatting if any)
       renderTable();
-      
-      // Regenerate quote if box is open
       if (!quoteOutputBox.classList.contains('hidden')) {
         generateQuote();
       }
     }
 
-    // --- Event Listeners ---
     clientForm.addEventListener('submit', (e) => {
       e.preventDefault();
       const newClient = {
-        name: document.getElementById('clientName').value,
-        company: document.getElementById('clientCompany').value,
-        email: document.getElementById('clientEmail').value
+        id: crypto.randomUUID(),
+        name: document.getElementById('clientName').value.trim(),
+        company: document.getElementById('clientCompany').value.trim(),
+        email: document.getElementById('clientEmail').value.trim(),
       };
-      clients.push(newClient);
+      if (!newClient.name) return;
+      clients.unshift(newClient);
       saveClients();
+      quoteClientSelect.value = newClient.id;
       clientForm.reset();
-      alert(currentLang === 'en' ? "Client saved!" : "บันทึกลูกค้าเรียบร้อยแล้ว");
+      showToast(translations[currentLang].saved);
     });
 
+    searchInput.addEventListener('input', renderTable);
+    langToggle.addEventListener('change', toggleLanguage);
     generateQuoteBtn.addEventListener('click', generateQuote);
-    copyBtn.addEventListener('click', () => {
-      navigator.clipboard.writeText
+
+    copyBtn.addEventListener('click', async () => {
+      const text = quoteText.textContent || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast(translations[currentLang].copied);
+    });
+
+    exportBtn.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify(clients, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `clienthub-clients-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    importInput.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const data = JSON.parse(await file.text());
+        if (!Array.isArray(data)) throw new Error('Invalid format');
+        const imported = data.map((c) => ({
+          id: typeof c.id === 'string' && c.id ? c.id : crypto.randomUUID(),
+          name: String(c.name ?? '').trim(),
+          company: String(c.company ?? '').trim(),
+          email: String(c.email ?? '').trim(),
+        })).filter((c) => c.name);
+        clients = imported;
+        saveClients();
+        showToast(currentLang === 'en' ? `Imported ${imported.length} clients` : `นำเข้า ${imported.length} รายการแล้ว`);
+      } catch {
+        showToast(currentLang === 'en' ? 'Invalid JSON file' : 'ไฟล์ JSON ไม่ถูกต้อง');
+      } finally {
+        e.target.value = '';
+      }
+    });
+
+    // Initial render
+    updateClientDropdown();
+    renderTable();
+  </script>
+</body>
+</html>

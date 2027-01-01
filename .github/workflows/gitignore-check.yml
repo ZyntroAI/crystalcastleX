@@ -2,24 +2,110 @@ name: Gitignore Guard
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   pull_request:
-    branches: [ "main" ]
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: gitignore-guard-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   check-gitignore:
+    name: Validate .gitignore & Tracked Secrets
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Validate .gitignore
+      - name: Validate .gitignore patterns & tracked files
+        shell: bash
         run: |
-          REQUIRED_PATTERNS=("service_account.json" ".env" "__pycache__/" "*.pyc" "venv/" "env/" ".venv/")
-          for pattern in "${REQUIRED_PATTERNS[@]}"; do
-            if ! grep -q "$pattern" .gitignore; then
-              echo "❌ Missing pattern in .gitignore: $pattern"
-              exit 1
-            fi
-          done
-          echo "✅ .gitignore covers required patterns"
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib
+          import subprocess
+          import sys
+
+          gitignore_path = pathlib.Path(".gitignore")
+          if not gitignore_path.is_file():
+              print("::error::Root .gitignore is missing.")
+              sys.exit(1)
+
+          lines = {
+              line.strip()
+              for line in gitignore_path.read_text(encoding="utf-8", errors="replace").splitlines()
+              if line.strip() and not line.strip().startswith("#")
+          }
+
+          required_groups = {
+              "service_account.json": {"service_account.json", "**/service_account.json", "*service_account*.json"},
+              ".env": {".env", ".env.*", "**/.env", "**/.env.*"},
+              "__pycache__/": {"__pycache__/", "**/__pycache__/", "__pycache__", "**/__pycache__"},
+              "*.pyc": {"*.pyc", "**/*.pyc", "*.py[cod]", "**/*.py[cod]"},
+              "venv/": {"venv/", "**/venv/", "venv", "**/venv"},
+              "env/": {"env/", "**/env/", "env", "**/env"},
+              ".venv/": {".venv/", "**/.venv/", ".venv", "**/.venv"},
+          }
+
+          missing = []
+          for label, accepted in required_groups.items():
+              if not (lines & accepted):
+                  missing.append(label)
+
+          # ตรวจไฟล์ต้องห้ามที่ถูก tracked ใน Git แล้ว
+          tracked = subprocess.check_output(
+              ["git", "ls-files"],
+              text=True,
+              encoding="utf-8",
+              errors="replace",
+          ).splitlines()
+
+          forbidden_tracked = []
+          for path_str in tracked:
+              p = pathlib.Path(path_str)
+              name = p.name
+              if (
+                  name == "service_account.json"
+                  or (name == ".env" or name.startswith(".env.") and not name.endswith(".example"))
+                  or "__pycache__" in p.parts
+                  or name.endswith((".pyc", ".pyo"))
+              ):
+                  forbidden_tracked.append(path_str)
+
+          for item in missing:
+              print(f"::error::Missing pattern in .gitignore: {item}")
+          for path_str in forbidden_tracked:
+              print(f"::error::Sensitive or build artifact is tracked in Git: {path_str}")
+
+          summary_path = __import__("os").environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              summary = [
+                  "### Gitignore Guard Summary",
+                  "",
+                  f"- Missing required patterns: **{len(missing)}**",
+                  f"- Tracked forbidden files: **{len(forbidden_tracked)}**",
+                  f"- Status: **{'FAILED' if (missing or forbidden_tracked) else 'PASSED'}**",
+              ]
+              if missing:
+                  summary.append("\nMissing: " + ", ".join(f"`{m}`" for m in missing))
+              if forbidden_tracked:
+                  summary.append("\nTracked: " + ", ".join(f"`{f}`" for f in forbidden_tracked))
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(summary) + "\n")
+
+          if missing or forbidden_tracked:
+              sys.exit(1)
+
+          print("Gitignore validation and tracked-file audit passed.")
+          PY

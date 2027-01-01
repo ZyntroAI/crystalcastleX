@@ -1,0 +1,148 @@
+name: Agent Standards Guard
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: agent-standards-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-standards:
+    name: 📜 Verify Agent Config & Type Guardrails
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify AGENTS.md & CLAUDE.md presence and parity
+        run: |
+          set -euo pipefail
+
+          for req in "AGENTS.md" "CLAUDE.md"; do
+            if [ ! -f "$req" ]; then
+              echo "::error::Missing required constitution file: $req"
+              exit 1
+            fi
+          done
+
+          # ตรวจหัวข้อ/คำสำคัญหลักที่ต้องมีตรงกันระหว่าง AGENTS.md และ CLAUDE.md
+          required_tokens=(
+            "request_id"
+            "trace_id"
+            "span_id"
+            "80%"
+            "90%"
+            "production"
+          )
+
+          for token in "${required_tokens[@]}"; do
+            if ! grep -Fq "$token" AGENTS.md; then
+              echo "::error::AGENTS.md is missing required standard token: $token"
+              exit 1
+            fi
+            if ! grep -Fq "$token" CLAUDE.md; then
+              echo "::error::CLAUDE.md is missing required standard token: $token"
+              exit 1
+            fi
+          done
+
+          # ตรวจว่า CLAUDE.md อ้างอิง .claude/rules/ เพื่อลด drift
+          if ! grep -Fq ".claude/rules/" CLAUDE.md; then
+            echo "::error::CLAUDE.md must reference .claude/rules/ for rule parity"
+            exit 1
+          fi
+
+          # ถ้ามี .github/copilot-instructions.md ให้ตรวจว่ามีกฎห้าม Any/any และ secret hygiene
+          if [ -f ".github/copilot-instructions.md" ]; then
+            if ! grep -qiE "any|secret|env" .github/copilot-instructions.md; then
+              echo "::error::.github/copilot-instructions.md lacks core security/type guardrails"
+              exit 1
+            fi
+          fi
+
+          echo "AGENTS.md and CLAUDE.md parity checks passed."
+
+      - name: Check added lines for forbidden Python Any / print() / bare except
+        run: |
+          set -euo pipefail
+
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+
+          py_diff=$(git diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- '*.py' || true)
+          if [ -z "$py_diff" ]; then
+            echo "No Python changes in PR."
+            exit 0
+          fi
+
+          added_py=$(printf '%s\n' "$py_diff" | grep -E '^\+[^+]' | sed 's/^\+//' || true)
+
+          violations=0
+
+          # ตรวจการใช้ typing.Any (ยกเว้นคอมเมนต์/docstring แบบคร่าว ๆ ให้ทบทวนต่อ)
+          if printf '%s\n' "$added_py" | grep -nE '(^|[^[:alnum:]_])(from[[:space:]]+typing[[:space:]]+import[[:space:]]+.*\bAny\b|:[[:space:]]*Any\b|\[.*?\bAny\b.*\]|->[[:space:]]*Any\b|cast[[:space:]]*\([[:space:]]*Any\b)'; then
+            echo "::error::Forbidden Python typing.Any detected in PR diff (use explicit types, generics, or ADR-backed exception)."
+            violations=1
+          fi
+
+          # ตรวจ print() และ bare except:
+          if printf '%s\n' "$added_py" | grep -nE '(^|[^[:alnum:]_])print[[:space:]]*\('; then
+            echo "::error::Forbidden print() detected in Python PR diff (use structured JSON logger)."
+            violations=1
+          fi
+
+          if printf '%s\n' "$added_py" | grep -nE '^[[:space:]]*except[[:space:]]*:'; then
+            echo "::error::Forbidden bare except: detected in Python PR diff."
+            violations=1
+          fi
+
+          if [ "$violations" -ne 0 ]; then
+            exit 1
+          fi
+
+          echo "Python PR diff guardrails passed."
+
+      - name: Check added lines for forbidden TypeScript any / @ts-ignore
+        run: |
+          set -euo pipefail
+
+          BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+
+          ts_diff=$(git diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- '*.ts' '*.tsx' || true)
+          if [ -z "$ts_diff" ]; then
+            echo "No TypeScript changes in PR."
+            exit 0
+          fi
+
+          added_ts=$(printf '%s\n' "$ts_diff" | grep -E '^\+[^+]' | sed 's/^\+//' || true)
+
+          violations=0
+
+          # ตรวจ : any, as any, <any>, Array<any>, Record<..., any>
+          if printf '%s\n' "$added_ts" | grep -nE '(:[[:space:]]*any\b|as[[:space:]]+any\b|<[[:space:]]*any[[:space:]]*>|Array<[[:space:]]*any[[:space:]]*>|Record<[^,>]+,[[:space:]]*any[[:space:]]*>)'; then
+            echo "::error::Forbidden TypeScript any detected in PR diff."
+            violations=1
+          fi
+
+          # ตรวจ @ts-ignore
+          if printf '%s\n' "$added_ts" | grep -nE '@ts-ignore\b'; then
+            echo "::error::Forbidden @ts-ignore detected in PR diff (prefer typed code or documented @ts-expect-error)."
+            violations=1
+          fi
+
+          if [ "$violations" -ne 0 ]; then
+            exit 1
+          fi
+
+          echo "TypeScript PR diff guardrails passed."

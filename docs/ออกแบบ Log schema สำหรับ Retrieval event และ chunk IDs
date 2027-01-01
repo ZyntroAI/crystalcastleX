@@ -1,0 +1,338 @@
+ออกแบบ Log schema สำหรับ Retrieval event และ chunk IDs
+
+Log schema สำหรับ Retrieval event ควรแยก **เหตุการณ์ระดับคำขอ (request-level)** ออกจาก **เหตุการณ์ระดับ chunk (chunk-level)** เพราะคำขอหนึ่งครั้งอาจแตะ chunk หลายสิบรายการ และแต่ละรายการมีผลการตัดสินใจต่างกัน การออกแบบนี้ช่วยให้ query ตรวจสอบได้ทั้งภาพรวมและรายละเอียดโดยไม่ต้องสแกน log ซ้ำซ้อน[1][2]
+
+## หลักการออกแบบ
+
+- **หนึ่งคำขอ = หนึ่ง `retrieval.request` event** เก็บข้อมูลคำค้น ผู้ใช้ และ filter ที่ใช้
+- **หนึ่ง chunk = หนึ่ง `retrieval.chunk` event** เก็บผลการตัดสินใจ อันดับ และการใช้งานจริง
+- **ใช้ `request_id` และ `trace_id` เชื่อมทุก event** เพื่อ replay เหตุการณ์ได้ครบ
+- **เก็บ chunk ID ที่มั่นคง** ไม่เปลี่ยนเมื่อ re-index หรือเปลี่ยน embedding model
+- **ไม่เก็บเนื้อหา chunk ใน log** เก็บเฉพาะ ID, hash และ metadata ที่จำเป็น
+- **บันทึกทั้ง allow และ deny** เพื่อตรวจสอบได้ว่ามีการพยายามเข้าถึงสิ่งใด[1]
+
+## โครงสร้าง chunk ID
+
+chunk ID ควรสร้างจากตัวระบุที่มั่นคงและอ่านออก ไม่ควรใช้ลำดับที่สร้างใหม่ทุกครั้งที่ pipeline ทำงาน:
+
+```text
+{document_id}:{document_version}:{section_id}:{chunk_index}
+```
+
+ตัวอย่าง:
+
+```text
+doc-2026-00142:v3:sec-02:c003
+```
+
+องค์ประกอบ:
+
+| ส่วน | ความหมาย | ตัวอย่าง |
+|---|---|---|
+| `document_id` | รหัสเอกสารถาวร | `doc-2026-00142` |
+| `document_version` | เวอร์ชันเอกสาร | `v3` |
+| `section_id` | รหัสหัวข้อ | `sec-02` |
+| `chunk_index` | ลำดับ chunk ในหัวข้อ | `c003` |
+
+ข้อดีคือตรวจสอบย้อนกลับได้ว่า chunk นี้มาจากเอกสารเวอร์ชันใด และเมื่อเอกสารเปลี่ยน เวอร์ชันใหม่จะมี chunk ID คนละชุด ทำให้แยกข้อมูลเก่ากับใหม่ได้ชัดเจน
+
+สำหรับระบบที่ต้องอ้างอิง chunk ข้ามเวอร์ชัน ควรมี `content_hash` แยกต่างหาก:
+
+```json
+{
+  "chunk_id": "doc-2026-00142:v3:sec-02:c003",
+  "content_hash": "sha256:9f2c8a...",
+  "parent_chunk_id": "doc-2026-00142:v3:sec-02"
+}
+```
+
+`parent_chunk_id` ใช้เชื่อม chunk ย่อยกับ section ใหญ่ เพื่อให้ Agent ดึงบริบทเพิ่มได้เมื่อจำเป็น
+
+## Schema: Retrieval Request Event
+
+```json
+{
+  "event_id": "evt-01J8X9K2M4",
+  "event_type": "retrieval.request",
+  "event_version": "1.0",
+  "occurred_at": "2027-01-02T09:15:01.284Z",
+  "request_id": "req-7a31f9",
+  "trace_id": "trace-3f9a2b",
+  "session_id": "sess-9f2c",
+  "actor": {
+    "user_id": "u-102",
+    "tenant_id": "tenant-acme",
+    "principal_set": ["u-102", "grp-support", "role_support_agent"],
+    "agent_id": "support-agent-v2",
+    "auth_method": "sso"
+  },
+  "query": {
+    "query_hash": "sha256:4b8e1c...",
+    "query_length": 42,
+    "language": "th",
+    "intent": "policy_lookup",
+    "rewritten_query_hash": "sha256:7d1a..."
+  },
+  "retrieval": {
+    "mode": "hybrid",
+    "strategies": ["bm25", "vector"],
+    "embedding_model": "text-embedding-3-large",
+    "top_k": 10,
+    "score_threshold": 0.30,
+    "reranker": "cross-encoder-v2",
+    "rerank_top_n": 5
+  },
+  "filter": {
+    "filter_fingerprint": "sha256:c19a...",
+    "tenant_id": "tenant-acme",
+    "status": "active",
+    "language": "th",
+    "classification_max": "internal",
+    "policy_id": "policy-acl-v4",
+    "policy_version": "4.2",
+    "acl_version_min": "18"
+  },
+  "result": {
+    "chunks_retrieved": 6,
+    "chunks_allowed": 5,
+    "chunks_denied": 1,
+    "chunks_used_in_answer": 2,
+    "cache_hit": false,
+    "latency_ms": 184
+  },
+  "environment": {
+    "service": "rag-retrieval",
+    "version": "2.4.1",
+    "region": "ap-southeast-1"
+  }
+}
+```
+
+ฟิลด์ `filter_fingerprint` สำคัญเพราะช่วยตรวจว่า filter ที่ใช้จริงตรงกับที่ควรเป็นหรือไม่ โดยไม่ต้องเก็บ filter ทั้งก้อนซ้ำในทุก event
+
+## Schema: Retrieval Chunk Event
+
+```json
+{
+  "event_id": "evt-01J8X9K2M5",
+  "event_type": "retrieval.chunk",
+  "event_version": "1.0",
+  "occurred_at": "2027-01-02T09:15:01.301Z",
+  "request_id": "req-7a31f9",
+  "trace_id": "trace-3f9a2b",
+  "chunk": {
+    "chunk_id": "doc-2026-00142:v3:sec-02:c003",
+    "parent_chunk_id": "doc-2026-00142:v3:sec-02",
+    "document_id": "doc-2026-00142",
+    "document_version": "v3",
+    "source_system": "sharepoint",
+    "source_revision": "rev-18",
+    "content_hash": "sha256:9f2c8a...",
+    "section_title": "เงื่อนไขที่ใช้ได้",
+    "language": "th",
+    "classification": "internal"
+  },
+  "retrieval": {
+    "rank": 2,
+    "score": 0.84,
+    "bm25_score": 12.4,
+    "vector_score": 0.79,
+    "rerank_score": 0.91,
+    "retrieved_by": ["bm25", "vector"]
+  },
+  "authorization": {
+    "decision": "allow",
+    "reason": "group_match",
+    "matched_principal": "grp-support",
+    "policy_id": "policy-acl-v4",
+    "policy_version": "4.2",
+    "acl_version": "18",
+    "acl_synced_at": "2026-12-01T10:00:00Z"
+  },
+  "usage": {
+    "sent_to_llm": true,
+    "used_in_answer": true,
+    "citation_index": 1
+  }
+}
+```
+
+กรณีปฏิเสธ ใช้ schema เดียวกันแต่ไม่มีฟิลด์เนื้อหา และเพิ่มเหตุผล:
+
+```json
+{
+  "event_type": "retrieval.chunk",
+  "request_id": "req-7a31f9",
+  "chunk": {
+    "chunk_id": "doc-2026-00991:v2:sec-07:c001",
+    "document_id": "doc-2026-00991",
+    "classification": "confidential"
+  },
+  "authorization": {
+    "decision": "deny",
+    "reason": "no_matching_principal",
+    "policy_version": "4.2",
+    "acl_version": "12"
+  },
+  "usage": {
+    "sent_to_llm": false,
+    "used_in_answer": false
+  }
+}
+```
+
+การที่ `sent_to_llm` เป็น `false` ในกรณี deny เป็นหลักฐานสำคัญว่าเนื้อหาไม่เคยถูกส่งออกไป[2]
+
+## Schema: Answer Citation Event
+
+เพื่อเชื่อม chunk กับคำตอบจริง:
+
+```json
+{
+  "event_id": "evt-01J8X9K2M6",
+  "event_type": "answer.citation",
+  "occurred_at": "2027-01-02T09:15:03.120Z",
+  "request_id": "req-7a31f9",
+  "trace_id": "trace-3f9a2b",
+  "answer_id": "ans-5d2e",
+  "citations": [
+    {
+      "citation_index": 1,
+      "chunk_id": "doc-2026-00142:v3:sec-02:c003",
+      "source_url": "https://wiki.example.com/refund-policy",
+      "document_version": "v3",
+      "effective_from": "2026-01-01"
+    }
+  ],
+  "generation": {
+    "model": "gpt-4.1",
+    "model_version": "2026-11-01",
+    "prompt_version": "rag-answer-v7",
+    "grounded": true
+  }
+}
+```
+
+## ตารางสรุปฟิลด์บังคับ
+
+| กลุ่ม | ฟิลด์ | เหตุผล |
+|---|---|---|
+| Identity | `event_id`, `event_type`, `occurred_at` | ระบุและเรียงลำดับเหตุการณ์ |
+| Correlation | `request_id`, `trace_id`, `session_id` | เชื่อมเหตุการณ์ทั้งเส้น |
+| Actor | `user_id`, `tenant_id`, `principal_set` | ตรวจว่าใครเห็นอะไร |
+| Query | `query_hash`, `language` | ตรวจสอบคำค้นโดยไม่เก็บข้อความ |
+| Retrieval | `mode`, `top_k`, `embedding_model` | ทำซ้ำและเปรียบเทียบผลได้ |
+| Filter | `filter_fingerprint`, `policy_version` | ตรวจว่าใช้กฎถูกเวอร์ชัน |
+| Chunk | `chunk_id`, `document_id`, `content_hash` | อ้างอิงและตรวจความสดใหม่ |
+| Authorization | `decision`, `reason`, `acl_version` | ตรวจการตัดสินใจด้านสิทธิ์ |
+| Usage | `sent_to_llm`, `used_in_answer` | รู้ว่าข้อมูลใดมีผลต่อคำตอบ |
+| Integrity | `record_hash`, `previous_hash` | ตรวจจับการแก้ไขย้อนหลัง |
+
+## การทำ Index สำหรับการค้นหา
+
+ควรสร้าง index ตามรูปแบบการสอบสวนจริง:
+
+```sql
+CREATE INDEX idx_retrieval_request_user_time
+  ON retrieval_events (user_id, occurred_at DESC);
+
+CREATE INDEX idx_retrieval_chunk_request
+  ON retrieval_events (request_id, chunk_id);
+
+CREATE INDEX idx_retrieval_chunk_decision
+  ON retrieval_events (decision, occurred_at DESC);
+
+CREATE INDEX idx_retrieval_document
+  ON retrieval_events (document_id, occurred_at DESC);
+
+CREATE INDEX idx_retrieval_tenant_time
+  ON retrieval_events (tenant_id, occurred_at DESC);
+```
+
+การค้นหาที่พบบ่อยคือ "ผู้ใช้คนนี้เห็นเอกสารอะไรบ้างในช่วงเวลาใด" และ "chunk นี้ถูกดึงไปใช้เมื่อไรโดยใคร" จึงควรมี index ตาม `user_id`, `document_id` และ `chunk_id`[1]
+
+## การแบ่ง Partition
+
+สำหรับระบบขนาดใหญ่ ควรแบ่ง partition ตามเวลาและ tenant:
+
+```text
+retrieval_logs/
+├── tenant=acme/
+│   ├── date=2027-01-02/
+│   │   ├── hour=09/
+│   │   └── hour=10/
+└── tenant=globex/
+    └── date=2027-01-02/
+```
+
+วิธีนี้ช่วยให้ลบข้อมูลตาม retention ได้ง่าย และจำกัดขอบเขตการค้นหาเมื่อสอบสวนเฉพาะ tenant
+
+## ตัวอย่างการใช้งาน
+
+### ตรวจว่า chunk ใดถูกใช้บ่อย
+
+```sql
+SELECT chunk_id, COUNT(*) AS uses
+FROM retrieval_events
+WHERE event_type = 'retrieval.chunk'
+  AND used_in_answer = true
+  AND occurred_at >= NOW() - INTERVAL '30 days'
+GROUP BY chunk_id
+ORDER BY uses DESC
+LIMIT 20;
+```
+
+### ตรวจ chunk ที่ถูก deny บ่อย
+
+```sql
+SELECT document_id, reason, COUNT(*) AS denials
+FROM retrieval_events
+WHERE event_type = 'retrieval.chunk'
+  AND decision = 'deny'
+  AND occurred_at >= NOW() - INTERVAL '7 days'
+GROUP BY document_id, reason
+ORDER BY denials DESC;
+```
+
+### ตรวจสอบย้อนหลังทั้งคำขอ
+
+```sql
+SELECT event_type, occurred_at, chunk_id, decision, reason
+FROM retrieval_events
+WHERE request_id = 'req-7a31f9'
+ORDER BY occurred_at;
+```
+
+ผลลัพธ์ควรเรียงได้ตั้งแต่ request → chunk decisions → citation → answer
+
+## ข้อควรระวัง
+
+- **อย่าใช้ auto-increment เป็น chunk ID** เพราะจะเปลี่ยนเมื่อ rebuild index ทำให้ตรวจย้อนหลังไม่ได้
+- **อย่าเก็บข้อความ chunk ใน log** ให้เก็บ `content_hash` และชี้ไปยังแหล่งต้นทาง
+- **อย่าละ `deny` event** เพราะจำเป็นสำหรับการตรวจหาความพยายามเข้าถึงข้อมูลต้องห้าม
+- **อย่าใช้ `user_id` เดียวโดยไม่มี `tenant_id`** เพราะอาจสับสนข้ามองค์กร
+- **อย่าลืม `policy_version`** เพราะเมื่อกฎเปลี่ยน ต้องรู้ว่าตอนนั้นใช้กฎเวอร์ชันใด
+- **อย่าเก็บ query เต็มรูปแบบหากไม่จำเป็น** ใช้ hash และความยาวแทน
+- **อย่าให้ log เป็น mutable table** ควรเป็น append-only หรือ hash chain[3]
+
+## Checklist
+
+- แยก event ระดับ request และ chunk ชัดเจน
+- chunk ID มี document version และ section อยู่ในตัว
+- มี `request_id` และ `trace_id` ครบทุก event
+- เก็บ `decision` และ `reason` ทั้ง allow และ deny
+- เก็บ `policy_version` และ `acl_version`
+- มี `content_hash` สำหรับตรวจความสดใหม่
+- มี `sent_to_llm` และ `used_in_answer`
+- ไม่เก็บเนื้อหาหรือ prompt เต็ม
+- มี index ตามการสอบสวนจริง
+- แบ่ง partition ตามเวลาและ tenant
+- มี hash chain สำหรับตรวจการแก้ไข
+- มี retention และ deletion อัตโนมัติ
+
+Schema นี้ทำให้ตอบได้ทั้งคำถามด้านปฏิบัติการ เช่น "ทำไมคำตอบนี้จึงอ้างเอกสารนั้น" และคำถามด้าน compliance เช่น "ผู้ใช้คนนี้เข้าถึงข้อมูลใดในช่วงเวลานั้น" โดยไม่ต้องเก็บสำเนาข้อความซึ่งเพิ่มความเสี่ยงด้านข้อมูลส่วนบุคคลโดยไม่จำเป็น.
+
+การอ้างอิง:
+[1] RAG Retrieval Authorization and Data Lifecycle: Tenant Filters, Provenance, and Deletion https://www.devleader.ca/2026/09/21/rag-retrieval-authorization-and-data-lifecycle-tenant-filters-provenance-and-deletion
+[2] Shared RAG Access Control: High-level architecture https://jitendersharma.dev/architecture/shared-rag-access-control-architecture
+[3] AI Audit Trail: What to Log for AI Agents and 6 Best Practices https://www.tigera.io/learn/guides/ai-agent-security/ai-audit-trail/

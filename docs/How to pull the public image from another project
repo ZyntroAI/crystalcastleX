@@ -1,0 +1,107 @@
+How to pull the public image from another project
+
+A public GHCR image pulls anonymously, with no login, token, or `docker login` required.[1]
+
+## Pull and Run
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:latest
+
+docker run --rm -p 8080:8080 ghcr.io/<owner>/<repo>:latest
+```
+
+Use the exact lowercase path shown on the package page. Repository names with uppercase letters must be lowercased in the image reference.
+
+## Pin a Specific Version
+
+Your workflow publishes an immutable tag for every commit, so prefer that over `latest`:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>:<commit-sha>
+```
+
+You can also pin by digest for fully reproducible deployments:
+
+```bash
+docker pull ghcr.io/<owner>/<repo>@sha256:<digest>
+```
+
+## Use It in Docker Compose
+
+In the other project's `compose.yaml`, reference the image instead of building it:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/<owner>/<repo>:<commit-sha>
+    ports:
+      - "8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+```
+
+Then run:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+No `build:` block and no registry credentials are needed for a public package.
+
+## Use It in Kubernetes
+
+```yaml
+containers:
+  - name: web
+    image: ghcr.io/<owner>/<repo>:<commit-sha>
+    ports:
+      - containerPort: 8080
+```
+
+A public image needs no `imagePullSecrets`. Only private packages require a pull secret.
+
+## Use It in Another GitHub Actions Workflow
+
+If the package stays public, a plain `docker pull` works without authentication:
+
+```yaml
+      - name: Pull image
+        run: docker pull ghcr.io/<owner>/<repo>:<commit-sha>
+```
+
+If you later make the package private, add `packages: read` permission and log in:
+
+```yaml
+    permissions:
+      contents: read
+      packages: read
+```
+
+```yaml
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+```
+
+## Troubleshooting `denied`
+
+- Confirm the package visibility is **Public**, not just the repository.[2]
+- Check the path is exactly `ghcr.io/<owner>/<repo>` and fully lowercase.
+- Run `docker logout ghcr.io` and retry to rule out stale credentials.
+- Verify the tag exists under the package's version list.
+- If the package belongs to an organization, confirm anonymous access isn't restricted by an organization policy.
+
+Public packages allow anonymous pulls, but the image still has to be linked and visible under the correct namespace.[1]
+
+การอ้างอิง:
+[1] Configuring a package's access control and visibility https://docs.github.com/en/enterprise-cloud@latest/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility
+[2] How to fix ghcr.io denied when pulling a public Docker image https://jacar.es/en/fix-ghcr-io-denied-public-image/

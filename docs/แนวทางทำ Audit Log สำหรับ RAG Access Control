@@ -1,0 +1,304 @@
+แนวทางทำ Audit Log สำหรับ RAG Access Control
+
+Audit Log สำหรับ RAG Access Control ควรตอบได้ว่า **ใคร ค้นอะไร เมื่อไร เห็น chunk ใด ระบบอนุญาตหรือปฏิเสธเพราะอะไร และใช้ policy เวอร์ชันใด** โดยเก็บเป็นบันทึกแบบ append-only ที่แก้ไขย้อนหลังไม่ได้ และไม่เก็บข้อความต้นฉบับหรือ prompt เต็มรูปแบบโดยไม่จำเป็น[1][2]
+
+## หลักการออกแบบ
+
+- **บันทึกทุกการตัดสินใจ** ทั้งกรณีอนุญาตและปฏิเสธ ไม่ใช่เฉพาะกรณีผิดปกติ
+- **เก็บข้อมูลอ้างอิง ไม่เก็บเนื้อหา** เช่น chunk ID, source revision, policy version แทนการคัดลอกข้อความทั้งหมด
+- **แยก audit log ออกจาก application log** เพราะมีข้อกำหนดด้านการเข้าถึงและการเก็บรักษาต่างกัน
+- **ทำให้แก้ไขย้อนหลังไม่ได้** ด้วย append-only storage หรือ hash chain
+- **เข้ารหัสทั้งขณะส่งและขณะพัก** และควบคุมสิทธิ์การเข้าถึงตัว log เอง
+- **มี retention policy ชัดเจน** และลบข้อมูลเมื่อครบกำหนดตาม PDPA หรือนโยบายองค์กร[3][4]
+
+## เหตุการณ์ที่ต้องบันทึก
+
+### 1. Authentication event
+
+```json
+{
+  "event_type": "auth.login",
+  "user_id": "u-102",
+  "tenant_id": "tenant-acme",
+  "auth_method": "sso",
+  "session_id": "sess-9f2c",
+  "result": "success",
+  "ip_address": "203.0.113.10",
+  "occurred_at": "2027-01-02T09:15:00Z"
+}
+```
+
+### 2. Authorization decision
+
+```json
+{
+  "event_type": "authz.decision",
+  "request_id": "req-7a31",
+  "user_id": "u-102",
+  "tenant_id": "tenant-acme",
+  "principal_set": ["u-102", "grp-support", "role_support_agent"],
+  "action": "retrieve",
+  "resource_type": "knowledge_base",
+  "policy_id": "policy-acl-v4",
+  "policy_version": "4.2",
+  "decision": "allow",
+  "reason": "group_match",
+  "occurred_at": "2027-01-02T09:15:01Z"
+}
+```
+
+### 3. Retrieval event
+
+```json
+{
+  "event_type": "retrieval.query",
+  "request_id": "req-7a31",
+  "user_id": "u-102",
+  "tenant_id": "tenant-acme",
+  "query_hash": "sha256:4b8e...",
+  "query_length": 42,
+  "retrieval_mode": "hybrid_prefilter",
+  "filter_fingerprint": "sha256:c19a...",
+  "top_k": 10,
+  "chunks_returned": 6,
+  "latency_ms": 184,
+  "cache_hit": false,
+  "occurred_at": "2027-01-02T09:15:01Z"
+}
+```
+
+### 4. Chunk-level access event
+
+```json
+{
+  "event_type": "retrieval.chunk_decision",
+  "request_id": "req-7a31",
+  "chunk_id": "doc-142-c03",
+  "document_id": "doc-142",
+  "source_revision": "rev-18",
+  "acl_version": "18",
+  "classification": "internal",
+  "decision": "allow",
+  "matched_principal": "grp-support",
+  "rank": 2,
+  "score": 0.84,
+  "used_in_answer": true
+}
+```
+
+กรณีปฏิเสธให้บันทึกเฉพาะ metadata ไม่บันทึกเนื้อหา:
+
+```json
+{
+  "event_type": "retrieval.chunk_decision",
+  "request_id": "req-7a31",
+  "chunk_id": "doc-991-c07",
+  "decision": "deny",
+  "reason": "no_matching_principal",
+  "policy_version": "4.2"
+}
+```
+
+### 5. Answer generation event
+
+```json
+{
+  "event_type": "answer.generated",
+  "request_id": "req-7a31",
+  "model": "gpt-4.1",
+  "model_version": "2026-11-01",
+  "prompt_version": "rag-answer-v7",
+  "chunks_cited": ["doc-142-c03", "doc-155-c01"],
+  "citation_count": 2,
+  "grounded": true,
+  "token_input": 2840,
+  "token_output": 412,
+  "occurred_at": "2027-01-02T09:15:03Z"
+}
+```
+
+### 6. Permission change event
+
+```json
+{
+  "event_type": "acl.updated",
+  "document_id": "doc-142",
+  "old_acl_version": "17",
+  "new_acl_version": "18",
+  "changed_by": "admin-07",
+  "change_source": "sharepoint_webhook",
+  "affected_chunks": 12,
+  "occurred_at": "2027-01-02T08:00:00Z"
+}
+```
+
+### 7. Deletion และ retention event
+
+```json
+{
+  "event_type": "data.deleted",
+  "document_id": "doc-142",
+  "chunks_deleted": 12,
+  "reason": "retention_expired",
+  "policy_reference": "retain-7-years",
+  "verified_at": "2027-01-02T08:05:00Z"
+}
+```
+
+## โครงสร้างบันทึกที่แนะนำ
+
+```json
+{
+  "event_id": "evt-01J8X9K2",
+  "event_type": "retrieval.chunk_decision",
+  "event_version": "1.0",
+  "occurred_at": "2027-01-02T09:15:01.284Z",
+  "request_id": "req-7a31",
+  "trace_id": "trace-3f9a",
+  "actor": {
+    "user_id": "u-102",
+    "tenant_id": "tenant-acme",
+    "principal_set": ["u-102", "grp-support"],
+    "agent_id": "support-agent-v2"
+  },
+  "resource": {
+    "chunk_id": "doc-142-c03",
+    "document_id": "doc-142",
+    "source_system": "sharepoint",
+    "source_revision": "rev-18",
+    "classification": "internal"
+  },
+  "decision": {
+    "outcome": "allow",
+    "reason": "group_match",
+    "policy_id": "policy-acl-v4",
+    "policy_version": "4.2",
+    "acl_version": "18"
+  },
+  "context": {
+    "filter_fingerprint": "sha256:c19a...",
+    "retrieval_mode": "hybrid_prefilter",
+    "rank": 2,
+    "score": 0.84
+  },
+  "integrity": {
+    "previous_hash": "sha256:8e1d...",
+    "record_hash": "sha256:2f7b..."
+  }
+}
+```
+
+ฟิลด์ `previous_hash` และ `record_hash` ทำให้ตรวจพบการแก้ไขย้อนหลังได้ แม้ผู้ดูแลระบบจะมีสิทธิ์เขียนฐานข้อมูล[5][6]
+
+## สิ่งที่ไม่ควรบันทึก
+
+- ข้อความเต็มของ chunk ที่ถูกปฏิเสธ
+- Prompt เต็มรูปแบบที่มีข้อมูลส่วนบุคคล
+- คำตอบเต็มที่อาจมีข้อมูลอ่อนไหว
+- รหัสผ่าน โทเคน หรือ API key
+- ข้อมูลระบุตัวตนที่ไม่ได้ผ่านการปกปิด เช่น เลขบัตรประชาชน หรือเบอร์โทร
+
+ควรใช้ hash ของคำถามแทนข้อความเต็มเมื่อไม่จำเป็นต้องตรวจสอบเนื้อหา และทำ redaction ก่อนส่ง log ไปยังระบบกลาง[1][4]
+
+## การจัดเก็บและการป้องกัน
+
+| ประเด็น | แนวทาง |
+|---|---|
+| Storage | Append-only object storage หรือ log service ที่ล็อกการเขียน |
+| Integrity | Hash chain หรือ Merkle log |
+| Encryption | TLS ระหว่างส่ง และ encryption at rest |
+| Access | RBAC แยกบทบาทผู้ตรวจสอบ นักพัฒนา และผู้ดูแล |
+| Retention | กำหนดตามประเภทข้อมูลและกฎหมาย |
+| Deletion | ลบอัตโนมัติเมื่อครบอายุ พร้อมบันทึกหลักฐาน |
+| Backup | แยกจากระบบ production และทดสอบกู้คืน |
+| Monitoring | แจ้งเตือนเมื่อมี DENY สูงผิดปกติหรือ log หยุดไหล |
+
+การเข้าถึง audit log เองก็ต้องถูกบันทึกด้วย เพื่อให้รู้ว่าใครเปิดดูข้อมูลใดเมื่อไร[4]
+
+## Retention ที่สมเหตุสมผล
+
+- **Authentication และ authorization:** 90–365 วัน ขึ้นกับนโยบาย
+- **Retrieval และ chunk decision:** 180–365 วัน
+- **เหตุการณ์ด้านความปลอดภัย:** 1–2 ปี หรือตามข้อกำหนด
+- **ข้อมูลที่เกี่ยวข้องกับ compliance:** ตามกฎหมายเฉพาะ เช่น PDPA หรือกฎหมาย sector
+
+ควรเก็บแบบแยกชั้น เช่น เก็บรายละเอียดครบในช่วง 90 วันแรก แล้วเก็บเฉพาะสรุปและ hash ต่อ برایการตรวจสอบระยะยาว
+
+## การใช้งานจริง
+
+### ตรวจจับการรั่วไหล
+
+ค้นหา chunk ที่ผู้ใช้เห็นทั้งที่ไม่มีสิทธิ์:
+
+```sql
+SELECT user_id, chunk_id, occurred_at
+FROM audit_events
+WHERE event_type = 'retrieval.chunk_decision'
+  AND decision = 'allow'
+  AND acl_version IS NULL
+ORDER BY occurred_at DESC;
+```
+
+### ตรวจสอบสิทธิ์ที่ล้าสมัย
+
+```sql
+SELECT document_id, MAX(acl_synced_at) AS last_sync
+FROM audit_events
+WHERE event_type = 'retrieval.chunk_decision'
+GROUP BY document_id
+HAVING MAX(acl_synced_at) < NOW() - INTERVAL '7 days';
+```
+
+### ตรวจสอบย้อนหลังเมื่อมีข้อร้องเรียน
+
+```sql
+SELECT *
+FROM audit_events
+WHERE request_id = 'req-7a31'
+ORDER BY occurred_at;
+```
+
+ผลลัพธ์ควรแสดงลำดับทั้งหมดตั้งแต่ผู้ใช้ล็อกอิน การตัดสินใจด้านสิทธิ์ chunk ที่ถูกดึง คำตอบที่สร้าง และการอ้างอิงที่ใช้
+
+## Audit untuk PDPA
+
+หากระบบให้บริการในประเทศไทย ควรคำนึงถึง:
+
+- เก็บเท่าที่จำเป็นและลบเมื่อหมดอายุ
+- จำกัดการเข้าถึง log ตามบทบาท
+- มีกระบวนการตอบสนองเหตุละเมิดภายในกรอบเวลา เช่น 72 ชั่วโมง
+- บันทึกการเปิดเผยข้อมูลส่วนบุคคลให้ตรวจสอบได้
+- มีหลักฐานการยินยอมหรือฐานทางกฎหมายประกอบการประมวลผล
+
+แนวปฏิบัติด้าน AI ของ PDPC เน้นการบันทึก metadata ที่ตรวจสอบได้ เช่น เวอร์ชันโมเดล เวอร์ชัน prompt ผู้ใช้ เอกสารที่ถูกเรียกใช้ และการเรียกใช้เครื่องมือ[3]
+
+## Checklist
+
+- บันทึก authentication, authorization, retrieval, chunk decision และ answer generation
+- เก็บเฉพาะ ID และ metadata ไม่เก็บเนื้อหาเต็ม
+- มี `request_id` และ `trace_id` เชื่อมทุกเหตุการณ์
+- เก็บ `policy_version` และ `acl_version` ทุกครั้ง
+- บันทึกทั้ง allow และ deny พร้อมเหตุผล
+- ใช้ hash chain หรือ append-only storage
+- เข้ารหัสและควบคุมสิทธิ์เข้าถึง log
+- มี retention และ deletion อัตโนมัติ
+- มี alert เมื่อ DENY สูงผิดปกติหรือ log หยุดไหล
+- ทดสอบ replay เหตุการณ์ย้อนหลังได้จริง
+
+ระบบ audit ที่ดีไม่ใช่แค่เก็บ log ไว้ดูยามเกิดเหตุ แต่ต้องทำให้ตอบได้ทันทีว่าใครเห็นข้อมูลใด ภายใต้นโยบายเวอร์ชันใด และหากเกิดการรั่วไหล จะ追溯ได้ถึง chunk และการตัดสินใจที่เกี่ยวข้องทั้งหมด.
+
+การอ้างอิง:
+[1] RAG Retrieval Authorization and Data Lifecycle: Tenant Filters, Provenance, and Deletion https://www.devleader.ca/2026/09/21/rag-retrieval-authorization-and-data-lifecycle-tenant-filters-provenance-and-deletion
+[2] Shared RAG Access Control: High-level architecture https://jitendersharma.dev/architecture/shared-rag-access-control-architecture
+[3] AI Agents and Thailand's PDPA: RAG Access Control, Agent Audit Logs, and a 2027 Production Checklist https://www.unixdev.co.th/en/blog/ai-agent-pdpa-rag-audit-log-production-checklist/
+[4] AI Audit Trail: What to Log for AI Agents and 6 Best Practices https://www.tigera.io/learn/guides/ai-agent-security/ai-audit-trail/
+[5] Policy-Checked RAG with Cryptographic Receipts https://arxiv.org/pdf/2510.19877.pdf
+[6] Policy-Gated Verifiable Inference for GraphRAG https://arxiv.org/pdf/2612.20492v1.pdf
+[7] RAGShield: Provenance-Verified Defense-in-Depth Against Knowledge Base Poisoning in Government Retrieval-Augmented Generation Systems https://arxiv.org/html/2604.00387v1
+[8] An auditable and source-verified framework for clinical AI decision support: integrating retrieval-augmented generation with data provenance https://pmc.ncbi.nlm.nih.gov/articles/PMC12913532/
+[9] SEAL-Tag: Self-Tag Evidence Aggregation with Probabilistic Circuits for PII-Safe Retrieval-Augmented Generation https://arxiv.org/html/2603.17292
+[10] How to Audit a RAG Pipeline: Security Checklist https://trussed.ai/resources/how-to-audit-a-rag-pipeline-security-checklist
+[11] If the RAG checks permissions after retrieving, 93 per cent of queries read someone else’s documents: the design that survives an audit https://manpla.net/en/posts/a-rag-that-survives-an-audit/
+[12] Keep Your AI Inside the Fence: A Controlled-Access RAG Architecture on AWS https://builder.aws.com/content/3IBiGYF0TKFGw5TZS0D5opO8YN0
+[13] RAG System Design: Permission-Aware Retrieval That Doesn't Leak https://letsdatascience.com/blog/rag-system-design-permissions
+[14] Permissions, Security, and Compliance in RAG Pipelines https://unified.to/blog/permissions_security_and_compliance_in_rag_pipelines

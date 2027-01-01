@@ -1,0 +1,120 @@
+name: Log Unit Test Failures
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: log-unittest-failures-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-test:
+    name: Build & Log Unit Test Failures
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "package-lock.json" ]; then
+            npm ci --no-audit --no-fund
+          else
+            echo "::error::package-lock.json not found"
+            exit 1
+          fi
+
+      - name: Run Unit Tests
+        id: tests
+        shell: bash
+        run: |
+          set -uo pipefail
+          LOG_DIR="version/CrystalCastle/logs"
+          LOG_FILE="${LOG_DIR}/unittest-fail.log"
+          OUT_FILE="${LOG_DIR}/unittest-output.txt"
+          mkdir -p "${LOG_DIR}"
+          rm -f "${LOG_FILE}" "${OUT_FILE}"
+
+          set +e
+          npm test -- --coverage > "${OUT_FILE}" 2>&1
+          TEST_EXIT=$?
+          set -e
+
+          cat "${OUT_FILE}"
+          echo "exit_code=${TEST_EXIT}" >> "${GITHUB_OUTPUT}"
+
+          if [ "${TEST_EXIT}" -ne 0 ]; then
+            {
+              echo "❌ Unit test failed (exit code: ${TEST_EXIT})"
+              echo "--- Tail output ---"
+              tail -n 120 "${OUT_FILE}"
+              echo "--- Metadata ---"
+            } > "${LOG_FILE}"
+          fi
+
+          exit "${TEST_EXIT}"
+
+      - name: Save fail log metadata & summary
+        if: failure()
+        env:
+          TEST_EXIT: ${{ steps.tests.outputs.exit_code }}
+          TZ: Asia/Bangkok
+        shell: bash
+        run: |
+          set -euo pipefail
+          LOG_DIR="version/CrystalCastle/logs"
+          LOG_FILE="${LOG_DIR}/unittest-fail.log"
+          TIMESTAMP="$(date +'%Y-%m-%d %H:%M %Z')"
+          mkdir -p "${LOG_DIR}"
+
+          {
+            echo "[${TIMESTAMP}] Unit test failure detected (exit=${TEST_EXIT:-unknown})"
+            echo "Actor: ${{ github.actor }}"
+            echo "Branch: ${{ github.ref }}"
+            echo "SHA: ${{ github.sha }}"
+            echo ""
+            echo "Summary (English): Unit test failed, see coverage report and artifact logs."
+            echo "สรุป (ภาษาไทย): Unit test ล้มเหลว ดู coverage report และไฟล์ log ใน artifact"
+          } >> "${LOG_FILE}"
+
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### Unit Test Failure Summary"
+              echo ""
+              echo "- Exit code: \`${TEST_EXIT:-unknown}\`"
+              echo "- Branch: \`${{ github.ref }}\`"
+              echo "- Commit SHA: \`${{ github.sha }}\`"
+              echo ""
+              echo '```text'
+              tail -n 40 "${LOG_FILE}"
+              echo '```'
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload fail logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unittest-fail-logs-${{ github.run_id }}
+          path: version/CrystalCastle/logs/
+          if-no-files-found: ignore
+          retention-days: 14

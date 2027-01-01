@@ -1,0 +1,307 @@
+วิธีทำ Data Pipeline ประมวลผล Log ขนาดใหญ่
+
+Data Pipeline สำหรับ Log ขนาดใหญ่ควรออกแบบเป็น **observability pipeline แบบ streaming** ที่รับข้อมูลจากหลายแหล่ง ประมวลผลระหว่างทาง แล้วแยกเส้นทางไปยัง hot storage, SIEM และ cold storage ตามคุณค่าของข้อมูล[1][2]
+
+## สถาปัตยกรรมภาพรวม
+
+```text
+Applications / Services / Cloud
+        ↓
+Collectors (Fluent Bit, OTel Collector)
+        ↓
+Message Bus (Kafka)
+        ↓
+Stream Processing (Flink / Kafka Streams)
+   ├── Parse
+   ├── Validate
+   ├── Redact
+   ├── Enrich
+   ├── Filter / Sample
+   └── Aggregate
+        ↓
+Router
+   ├── Hot Storage (ClickHouse, Elasticsearch)
+   ├── SIEM (security events)
+   ├── Object Storage (raw archive)
+   └── Metrics Backend
+```
+
+แกนหลักคือการแยก ** ingestion ออกจาก processing และ storage** เพื่อให้แต่ละชั้นขยายได้อิสระและไม่ทำให้ข้อมูลสูญหายเมื่อปลายทางมีปัญหา[2][3]
+
+## 1. Collection Layer
+
+รวบรวม log จากทุกแหล่งด้วย agent แบบเบา:
+
+- Fluent Bit สำหรับ container และ Kubernetes
+- OpenTelemetry Collector สำหรับ application และ service
+- Cloud-native connectors สำหรับ CloudWatch, Azure Monitor, GCP Logging
+- Syslog หรือ API สำหรับ network device และระบบเก่า
+
+สิ่งที่ควรทำที่ชั้นนี้:
+
+- เพิ่ม metadata เช่น `service`, `environment`, `region`, `pod`, `host`
+- ติด `tenant_id` ตั้งแต่ต้นทาง
+- ใส่ timestamp ที่มีความละเอียดระดับ millisecond
+- Buffer ในเครื่องเมื่อเครือข่ายขาด
+- บีบอัดก่อนส่ง
+
+Agent ควรทำงานแบบเบาและไม่บล็อกแอปพลิเคชัน หากเก็บ log ไม่ทันให้ drop ตามลำดับความสำคัญ而不是ทำให้ service ช้า[4]
+
+## 2. Message Bus
+
+ใช้ Kafka หรือระบบ queue ที่ทนทานเป็นชั้นกลาง:
+
+- รองรับอัตราเข้าสูงและ spike ได้
+- เก็บข้อมูลชั่วคราวเมื่อปลายทางล่ม
+- ให้หลาย consumer อ่าน stream เดียวกันได้
+- รองรับ replay เมื่อต้องประมวลผลใหม่
+- แยก topic ตามประเภท เช่น `logs.critical`, `logs.normal`, `logs.audit`
+
+แนะนำให้แยก topic ตามลำดับความสำคัญเพื่อให้ critical event ไม่ถูกบล็อกโดย log ปริมาณมาก:
+
+```text
+logs.audit.critical
+logs.retrieval.normal
+logs.application.verbose
+logs.security.events
+```
+
+ตั้ง retention ของ Kafka ให้พอสำหรับการ replay เช่น 3–7 วัน และกำหนด partition key จาก `tenant_id` หรือ `service` เพื่อรักษาลำดับ[3]
+
+## 3. Stream Processing
+
+ชั้นนี้แปลงข้อมูลดิบเป็นข้อมูลที่พร้อมใช้งาน โดยใช้ Flink, Kafka Streams หรือ Spark Structured Streaming:
+
+### Parse
+
+แปลงข้อความเป็น structured record:
+
+```json
+{
+  "timestamp": "2027-01-02T09:15:01.284Z",
+  "service": "rag-retrieval",
+  "level": "info",
+  "event_type": "retrieval.request",
+  "request_id": "req-7a31f9",
+  "tenant_id": "tenant-acme",
+  "latency_ms": 184
+}
+```
+
+### Validate
+
+ตรวจ schema และทิ้งหรือ quarantine record ที่ผิดรูป:
+
+- ฟิลด์บังคับครบหรือไม่
+- timestamp อยู่ในช่วงที่สมเหตุสมผล
+- `tenant_id` มีอยู่จริง
+- `event_type` อยู่ในรายการที่อนุญาต
+
+record ที่ผิดควรเข้า dead-letter queue เพื่อตรวจสอบ ไม่ควรทิ้งเงียบ ๆ
+
+### Redact
+
+ลบหรือปกปิดข้อมูลส่วนบุคคลก่อนจัดเก็บ:
+
+- อีเมล เบอร์โทร เลขบัตรประชาชน
+- Token และ API key
+- ข้อความคำถามที่อาจมีข้อมูลลูกค้า
+
+ควรทำ redaction ที่ชั้นนี้เพื่อไม่ให้ข้อมูลอ่อนไหวไหลไปถึง storage ทุกปลายทาง[1]
+
+### Enrich
+
+เพิ่มข้อมูลที่ช่วยในการค้นหาและการสอบสวน:
+
+- ชื่อบริการและเวอร์ชัน
+- ชื่อทีมเจ้าของ
+- ภูมิภาคและสภาพแวดล้อม
+- ระดับความลับ
+- policy version
+
+การ enrich ควรทำจาก lookup table ที่ cache ไว้ เพื่อไม่เพิ่ม latency มาก
+
+### Filter และ Sample
+
+ลดปริมาณก่อนเขียนลง storage:
+
+- Drop health check และ debug
+- เก็บ critical event 100%
+- สุ่ม normal event ตามนโยบาย
+- Aggregate verbose event เป็น metric
+
+ชั้นนี้เป็นจุดที่ลดต้นทุนได้มากที่สุด เพราะข้อมูลที่ถูกตัดจะไม่ถูกจัดเก็บหรือ index[1][2]
+
+### Aggregate
+
+สร้าง metric จาก log โดยตรง:
+
+- จำนวน request ต่อนาที
+- อัตรา deny
+- p95 latency
+- จำนวน error แยกตาม service
+
+การแปลง log เป็น metric ช่วยลดความจำเป็นในการเก็บ raw log เพื่อทำ dashboard[5]
+
+## 4. Storage Layer
+
+แยกตามลักษณะการใช้งาน:
+
+| ชั้น | Technology | อายุ |用途 |
+|---|---|---|---|
+| Hot | ClickHouse, Elasticsearch, OpenSearch | 7–30 วัน | ค้นหาแบบ interactive |
+| Warm | Object storage + Parquet | 30–180 วัน | วิเคราะห์ย้อนหลัง |
+| Cold | S3, GCS, Azure Blob | 1–7 ปี | compliance และ forensic |
+| Metrics | Prometheus, VictoriaMetrics | ตามนโยบาย | dashboard และ alert |
+| SIEM | SIEM platform | ตามข้อกำหนด | ตรวจจับเหตุการณ์ความปลอดภัย |
+
+ควรเก็บ raw log ใน object storage เสมอ เพื่อให้สามารถ reprocess ได้เมื่อ schema หรือ parser เปลี่ยน[1][6]
+
+## 5. Router
+
+กำหนดเส้นทางตามประเภท event:
+
+```yaml
+routes:
+  - match: event_type == "authz.decision" and decision == "deny"
+    destinations: [siem, hot, archive]
+  - match: level == "error"
+    destinations: [hot, archive, alerting]
+  - match: event_type == "retrieval.request"
+    destinations: [hot, archive]
+  - match: event_type == "cache.hit"
+    destinations: [metrics]
+```
+
+การ route แบบนี้ทำให้ event สำคัญไปถึง SIEM ทันที ขณะที่ event ปริมาณมากไปเพียง metric หรือ archive
+
+## 6. Exactly-once และ Idempotency
+
+สำหรับ log ที่ใช้เป็นหลักฐาน ควรออกแบบให้ประมวลผลซ้ำได้โดยไม่เกิดข้อมูลซ้ำ:
+
+- ใช้ `event_id` เป็น idempotency key
+- เขียนแบบ upsert หรือ deduplicate ตาม `event_id`
+- ใช้ transactional sink เมื่อรองรับ
+- เก็บ `processed_at` เพื่อตรวจการประมวลผลซ้ำ
+
+Flink สามารถให้ exactly-once semantics กับ sink ที่รองรับ เช่น Kafka และบางฐานข้อมูล แต่ต้องแลกกับ latency และความซับซ้อน[3]
+
+## 7. Backpressure และการรับมือ Spike
+
+- ตั้ง consumer lag alert
+- ขยาย partition และ consumer ตามปริมาณ
+- ใช้ batching ใน sink
+- จำกัดอัตราการส่งออกเมื่อปลายทางช้า
+- มี buffer ใน collector
+- Drop verbose log ก่อนเมื่อจำเป็น แทนการทำให้ทั้ง pipeline ล่ม
+
+ลำดับความสำคัญในการ drop ควรเป็น debug → health check → cache hit → normal retrieval → critical
+
+## 8. Monitoring ของ Pipeline เอง
+
+ควรมี metric สำหรับ pipeline โดยเฉพาะ:
+
+- อัตราการรับเข้านับต่อวินาที
+- ขนาดข้อมูลต่อวินาที
+- Consumer lag
+- อัตรา parse error
+- อัตรา record ที่ตกหล่น
+- Latency จากต้นทางถึงปลายทาง
+- อัตราการเขียนล้มเหลว
+- จำนวน record ใน dead-letter queue
+
+หาก pipeline เองไม่มี monitoring จะไม่รู้ว่าข้อมูลหายตั้งแต่เมื่อไร[7]
+
+## 9. Reprocessing
+
+ออกแบบให้ประมวลผลย้อนหลังได้:
+
+- เก็บ raw event ใน object storage แบบ immutable
+- เก็บ `schema_version` และ `parser_version`
+- ใช้ partitioned path ตามวันที่และ tenant
+- สามารถ replay จาก Kafka หรือ object storage เข้า processing ใหม่ได้
+- เก็บผลลัพธ์เวอร์ชันใหม่แยกจากเวอร์ชันเดิมชั่วคราวก่อนสลับ
+
+ความสามารถนี้สำคัญเมื่อพบว่า parser มีบั๊กหรือ schema metadata ผิด[1]
+
+## 10. Security ของ Pipeline
+
+- เข้ารหัสข้อมูลระหว่างทางด้วย TLS
+- จำกัดสิทธิ์ของแต่ละ service ตาม least privilege
+- แยก network ระหว่าง collector, broker และ storage
+- ตรวจสอบและ pin เวอร์ชันของ connector
+- หมุนเวียน credential อัตโนมัติ
+- ตรวจสอบ image และ dependency สำหรับช่องโหว่
+- จำกัดสิทธิ์การเข้าถึง log viewer ตามบทบาท
+
+## ตัวอย่าง Stack
+
+### Open-source
+
+```text
+Fluent Bit → Kafka → Flink → ClickHouse
+                              ├── S3 (archive)
+                              └── OpenSearch (search)
+```
+
+### Cloud-managed
+
+```text
+OTel Collector → Managed Kafka → Managed Flink
+                              ├── Cloud Data Lake
+                              ├── SIEM
+                              └── Observability Platform
+```
+
+### ขนาดเล็กที่เริ่มต้นได้
+
+```text
+Fluent Bit → Kafka → Consumer Service → PostgreSQL/ClickHouse
+                                    └── S3
+```
+
+## ข้อผิดพลาดที่พบบ่อย
+
+- ให้แอปพลิเคชันเขียน log ลงฐานข้อมูลโดยตรง ทำให้เกิดคอขวดและข้อมูลสูญหายเมื่อ DB ล่ม
+- ไม่มี buffer ระหว่างทาง ทำให้ spike ทำให้ข้อมูลหาย
+- ประมวลผลซ้ำแล้วเกิดข้อมูลซ้ำเพราะไม่มี idempotency key
+- เก็บ raw log ทุกอย่างใน hot storage ทำให้ต้นทุนสูงโดยไม่จำเป็น
+- ไม่มี dead-letter queue ทำให้ record ผิดรูปหายเงียบ
+- ไม่มี schema version ทำให้เปลี่ยนรูปแบบแล้วข้อมูลเก่าอ่านไม่ได้
+- ไม่มี monitoring ของ pipeline เอง จึงไม่รู้ว่าข้อมูลขาด
+- ทำ redaction ไม่ครบ ทำให้ข้อมูลส่วนบุคคลไปถึง archive
+
+## Checklist
+
+- Collector เบาและมี buffer ในเครื่อง
+- ใช้ Kafka หรือ queue เป็นชั้นกลาง
+- แยก topic ตามลำดับความสำคัญ
+- Parse, validate, redact, enrich ใน stream processing
+- Filter และ sample ก่อนเขียน storage
+- แยก hot, warm, cold storage
+- Route critical event ไป SIEM ทันที
+- มี idempotency และ deduplication
+- มี dead-letter queue
+- มี monitoring และ alert สำหรับ pipeline
+- เก็บ raw archive สำหรับ reprocessing
+- มี schema version และ parser version
+- ทดสอบ replay และการกู้คืน
+
+แนวทางที่แนะนำสำหรับองค์กรส่วนใหญ่คือเริ่มจาก **Fluent Bit → Kafka → stream processor → ClickHouse + object storage** แล้วค่อยเพิ่ม SIEM และระบบ aggregate เมื่อปริมาณและความต้องการด้าน compliance เติบโตขึ้น สถาปัตยกรรมนี้แยก ingestion ออกจาก processing ทำให้ขยายแต่ละชั้นได้ independently และลดความเสี่ยงที่ log สำคัญจะหายเมื่อระบบมีภาระสูง[2][3]
+
+การอ้างอิง:
+[1] Observability Pipelines https://docs.datadoghq.com/observability_pipelines/
+[2] What Is an Observability Pipeline? https://coralogix.com/guides/observability-pipelines/
+[3] Log Aggregation Pipeline at Scale · LearnXops https://app.learnxops.com/system-designs/log-aggregation-pipeline
+[4] What are Telemetry Pipelines? | Datadog https://www.datadoghq.com/knowledge-center/telemetry-pipelines/
+[5] Observability Pipeline Overview in ObserveOps https://docs.motadata.com/observeops-docs/log-management/log-pipeline/overview/
+[6] The Complete Guide to Observability Pipelines https://www.atatus.com/blog/observability-pipelines/
+[7] Data pipeline monitoring 101: Tracking health and performance across the data stack https://www.datadoghq.com/blog/data-pipeline-monitoring/
+[8] Observability Pipelines: Control Telemetry Cost Before Storage https://last9.io/blog/observability-pipeline/
+[9] Observability Pipeline Software | Motadata ObserveOps https://www.motadata.com/features/observability-pipeline
+[10] Observability Pipeline: What It Is & How to Build One https://spacelift.io/blog/observability-pipeline
+[11] Observability Pipelines Kubernetes Deployment | Datadog https://www.datadoghq.com/architecture/observability-pipelines-kubernetes-deployment/
+[12] overview.md https://docs.greptime.com/user-guide/logs/overview.md
+[13] Meet the new Elastic Streams: Managed data pipelines for telemetry https://www.elastic.co/observability-labs/blog/elastic-streams-telemetry-pipeline-s3
+[14] The Complete Guide to Observability Pipelines https://middleware.io/blog/observability-pipelines/
+[15] The Kappa Architecture: Simplifying Data Pipelines with Streaming https://streamkap.com/resources-and-guides/kappa-architecture-guide

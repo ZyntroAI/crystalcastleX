@@ -1,0 +1,39 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E",    # pycodestyle errors
+  "W",    # pycodestyle warnings
+  "F",    # Pyflakes
+  "I",    # isort
+  "B",    # flake8-bugbear
+  "UP",   # pyupgrade
+  "SIM",  # flake8-simplify
+  "ANN",  # flake8-annotations (รวม ANN401 ห้าม Any)
+  "T20",  # flake8-print (ห้าม print())
+  "S",    # bandit security checks
+  "ASYNC",# async pitfalls
+  "D",    # pydocstyle (docstrings บน public API)
+]
+ignore = [
+  "D100", # ไม่บังคับ docstring ระดับ module ทุกไฟล์ (ปรับเพิ่มได้ตามทีม)
+  "D104", # ไม่บังคับ docstring ใน __init__.py ของ package
+]
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = false
+mypy-init-return = true
+suppress-dummy-args = false
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = [
+  "S101",   # อนุญาต assert ใน test
+  "D103",   # ลดความจุกจิก docstring ใน test functions
+  "ANN201", # ยืดหยุ่น return type ใน test helpers บางตัว
+]

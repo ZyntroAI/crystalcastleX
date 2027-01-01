@@ -1,0 +1,146 @@
+How to restrict workflow triggers using on push branches
+
+Use the `on.push.branches` filter to run a workflow only for selected branches. Patterns support globs, and `!` excludes matches.[1]
+
+## Only Specific Branches
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+      - 'release/**'
+      - 'hotfix/**'
+```
+
+Pushes to feature branches won't trigger the workflow.
+
+## Exclude Branches
+
+```yaml
+on:
+  push:
+    branches:
+      - '**'
+      - '!docs/**'
+      - '!experiments/**'
+```
+
+Order matters. Put inclusion patterns first and exclusions after. Quote patterns starting with `!` so YAML doesn't treat them as tags.
+
+## Include Only the Default Branch
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+```
+
+This is the most common CI setup: full test and build on every merge to `main`, with pull requests handled separately.
+
+## Include Release Branches
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+      - 'release/**'
+      - '!release/**-alpha'
+```
+
+`release/**` matches nested names like `release/1.2` and `release/2027/01`, while the negation skips alpha branches.
+
+## Add Path Filters
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'src/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.ts'
+      - '!**/*.md'
+```
+
+When both `branches` and `paths` are defined, the workflow runs only if both filters match. A push to `main` that only changes a README won't run CI.[1]
+
+## Ignore Documentation Changes
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+```
+
+Use either `paths` or `paths-ignore`, not both for the same event.
+
+## Include Tags
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+```
+
+If you define only `branches`, tag pushes won't trigger the workflow. If you define only `tags`, branch pushes won't trigger it. Defining both makes either ref type eligible.
+
+## Separate Push and Pull Request Rules
+
+Branch filters on `push` do not apply to pull requests:
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+
+  pull_request:
+    branches:
+      - main
+```
+
+This runs CI on pushes to `main` and on PRs targeting `main`, without running twice for every feature branch push.
+
+## Pattern Cheat Sheet
+
+- `main` — exact branch
+- `release/*` — one path segment after `release/`
+- `release/**` — any depth under `release/`
+- `feature/**` — any branch under `feature/`
+- `!docs/**` — exclude docs branches
+- `v*.*.*` — version-like tags, if used under `tags`
+
+`*` does not cross `/`, while `**` does. Quote patterns containing `*` or `!` to keep YAML parsing predictable.
+
+## Common Mistakes
+
+- Using `branches` when you meant `branches-ignore`, or vice versa.
+- Forgetting that a tag push won't match a branches-only filter.
+- Expecting `push.branches` to filter pull requests; use `pull_request.branches` instead.
+- Adding a negation without any positive pattern, which can prevent the workflow from running at all.
+- Combining `paths` and `paths-ignore` under the same event.
+
+For your project, a practical trigger is `main` plus `release/**` for pushes, `main` for pull requests, and `v*.*.*` tags for the publish workflow.
+
+การอ้างอิง:
+[1] Events that trigger workflows - GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+[2] Workflow syntax for GitHub Actions https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions?WT.mc_id=code-azuredevtips-azureappsdev
+[3] GitHub Docs https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax.md
+[4] Workflow syntax for GitHub Actions - Documentation GitHub https://docs.github.com/fr/actions/writing-workflows/workflow-syntax-for-github-actions?wtime
+[5] Workflow syntax for GitHub Actions - GitHub Docs https://docs.github.com/en/enterprise-server@2.22/actions/learn-github-actions/workflow-syntax-for-github-actions
+[6] Events that trigger workflows - GitHub Docs https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows?WT.mc_id=devto-blog-aapowell
+[7] GitHub Actions에 대한 워크플로 구문 - GitHub Enterprise Cloud Docs https://docs.github.com/ko/enterprise-cloud@latest/actions/reference/workflows-and-actions/workflow-syntax
+[8] Documentation GitHub https://docs-internal.github.com/fr/actions/reference/workflows-and-actions/workflow-syntax

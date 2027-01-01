@@ -1,0 +1,133 @@
+How to restrict deployments to specific branches
+
+Restrict deployments in the environment settings under **Deployment branches and tags**. The rule is enforced when a job references the environment, and jobs from disallowed refs fail before running.[1]
+
+## Configure the Restriction
+
+1. Open the repository and go to **Settings → Environments**.
+2. Select the environment, such as `production`.
+3. Find **Deployment branches and tags**.
+4. Choose one of the policies:
+   - **No restriction** — any branch or tag can deploy.
+   - **Protected branches only** — only branches with protection rules or rulesets enabled can deploy.
+   - **Selected branches and tags** — only refs matching your patterns can deploy.[1]
+5. Add branch and tag patterns individually.
+6. Save the protection rules.
+
+## Example Patterns
+
+For branches:
+
+```text
+main
+release/*
+hotfix/*
+```
+
+For tags:
+
+```text
+v*.*.*
+```
+
+Branch patterns and tag patterns are configured separately. Adding `main` does not allow tags, and adding `v*.*.*` does not allow branches.[2]
+
+## Use the Environment in the Workflow
+
+```yaml
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://app.example.com
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Deploy
+        run: ./deploy.sh
+```
+
+If the workflow runs from a branch or tag outside the allowlist, the job fails with an environment protection error instead of deploying.
+
+## Protect the Allowed Branches
+
+For **Protected branches only** to be meaningful, the branches need protection rules or repository rulesets:
+
+1. Go to **Settings → Rules → Rulesets** or **Branches**.
+2. Require pull requests before merging.
+3. Require status checks to pass.
+4. Restrict who can push.
+5. Optionally require signed commits.
+
+Without protection rules, no branch qualifies for that policy.
+
+## Add a Workflow-Level Guard
+
+Environment rules are the primary control, but an explicit job condition gives faster feedback and clearer errors:
+
+```yaml
+jobs:
+  deploy:
+    if: >-
+      github.ref == 'refs/heads/main' ||
+      startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - run: ./deploy.sh
+```
+
+This is defense in depth, not a replacement for the environment policy. The environment rule still applies even if the `if` condition passes.
+
+## Deploy Only on Tags
+
+```yaml
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - run: ./deploy.sh
+```
+
+Combined with a `v*.*.*` tag pattern in the environment, only version tags can deploy.
+
+## Common Problems
+
+- Tag deployments fail because only branch patterns were added.
+- `release/*` does not match `release` itself, only its child branches.
+- **Protected branches only** blocks everything if no branch protection rules exist.
+- The job uses a different environment name than the one configured.
+- A reusable workflow sets `environment` inside the called workflow, not on the caller job.
+- A pull request from a fork has a ref that won't match protected branch patterns.
+
+## Recommended Production Setup
+
+- **Deployment branches and tags:** `main` plus `v*.*.*`, nothing else.
+- **Required reviewers:** release managers or platform team.
+- **Prevent self-review:** enabled.
+- **Environment secrets:** production-only credentials.
+- **Branch ruleset:** require PR, passing CI, and no direct pushes to `main`.
+
+That combination ensures only reviewed code from trusted refs can reach production, and only after human approval.
+
+การอ้างอิง:
+[1] Deployments and environments https://docs.github.com/api/article/body?pathname=/en/enterprise-server@3.19/actions/reference/workflows-and-actions/deployments-and-environments
+[2] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/actions/reference/workflows-and-actions/deployments-and-environments
+[3] Set up continuous deployment from Git https://docs.aws.amazon.com/amplify/latest/userguide/continuous-deployment.md
+[4] Управление средами для развертывания - Документация по GitHub https://docs.github.com/ru/actions/administering-github-actions/managing-environments-for-deployment
+[5] Gestion des environnements pour le déploiement - Documentation GitHub https://docs.github.com/fr/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment?apiVersion=2022-11-28
+[6] Customize your workflow with environment variables and artifact data https://learn.microsoft.com/en-us/training/modules/github-actions-ci/2b-github-actions-essential-features
+[7] Управление средами для развертывания - Документация по GitHub https://docs.github.com/ru/actions/managing-workflow-runs-and-deployments/managing-deployments/managing-environments-for-deployment?mkt_tok=eyjpijoitudzme9ubg1nakjotldzmyisinqioijzavc1dug3mlg5bnpvrlwvq0xwrdzzdfl4zezjz2vhde54vdnqbei1u0xhqzfyb1rkmkxmd1flues4zhvkbghlyzvrreflcnnqce5vbelhv1lla3jiahrkvmi5k1nosgnsnnvwrkxfbdi0skg1q29krzvjczlwuhpcqxv6cllad1gifq&utm_cta=website-homepage-workload-card-unistore&mkt_tok=eyjpijoitudzme9ubg1nakjotldzmyisinqioijzavc1dug3mlg5bnpvrlwvq0xwrdzzdfl4zezjz2vhde54vdnqbei1u0xhqzfyb1rkmkxmd1flues4zhvkbghlyzvrreflcnnqce5vbelhv1lla3jiahrkvmi5k1nosgnsnnvwrkxfbdi0skg1q29krzvjczlwuhpcqxv6cllad1gifq
+[8] 배포 및 환경 - GitHub Enterprise Server 3.19 Docs https://docs-internal.github.com/ko/enterprise-server@3.19/actions/reference/workflows-and-actions/deployments-and-environments
+[9] Deployments and environments https://docs-internal.github.com/en/enterprise-server@3.18/actions/reference/workflows-and-actions/deployments-and-environments
+[10] Using environments for deployment - GitHub Enterprise Server 3.2 Docs https://docs.github.com/en/enterprise-server@3.2/actions/deployment/targeting-different-environments/using-environments-for-deployment
+[11] Deployment environments¶ https://otterdog.readthedocs.io/en/latest/userguide/guides/environments/

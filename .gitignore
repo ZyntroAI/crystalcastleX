@@ -181,3 +181,11 @@ pnpm-debug.log*
 Thumbs.db
 
 .github*
+
+# Generated docs script outputs & caches
+docs/scripts/.cache/
+docs/scripts/*.log
+docs/scripts/out/
+docs/scripts/tmp/
+*.tmp
+

@@ -141,3 +141,235 @@ jobs:
 
           print("All issue templates and config.yml passed validation.")
           PY
+
+name: Lint Issue Templates
+
+on:
+  pull_request:
+    paths:
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/workflows/lint-issue-templates.yml"
+      - "Knowledge-base/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate templates & config.yml
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install PyYAML
+        run: python -m pip install --disable-pip-version-check --quiet pyyaml
+
+      - name: Validate .github/ISSUE_TEMPLATE structure
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR=".github/ISSUE_TEMPLATE"
+
+          if [ ! -d "$DIR" ]; then
+            echo "::error::Missing $DIR directory"
+            exit 1
+          fi
+
+          bad_names=$(find "$DIR" -maxdepth 1 -type f -name '* *' || true)
+          if [ -n "$bad_names" ]; then
+            echo "::error::Issue template filenames must not contain spaces:"
+            echo "$bad_names"
+            exit 1
+          fi
+
+          CONFIG="$DIR/config.yml"
+          if [ ! -f "$CONFIG" ]; then
+            echo "::error::Missing $CONFIG"
+            exit 1
+          fi
+
+          python - "$DIR" "$CONFIG" <<'PY'
+          import pathlib
+          import re
+          import sys
+          import yaml
+
+          template_dir = pathlib.Path(sys.argv[1])
+          config_path = pathlib.Path(sys.argv[2])
+          errors: list[str] = []
+
+          try:
+              cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+          except Exception as exc:
+              print(f"::error file={config_path}::Invalid YAML: {exc}")
+              sys.exit(1)
+
+          if not isinstance(cfg, dict):
+              errors.append(f"{config_path}: root must be a mapping")
+          else:
+              if "blank_issues_enabled" not in cfg or not isinstance(cfg["blank_issues_enabled"], bool):
+                  errors.append(f"{config_path}: blank_issues_enabled must be a boolean")
+
+              links = cfg.get("contact_links")
+              if not isinstance(links, list) or not links:
+                  errors.append(f"{config_path}: contact_links must be a non-empty list")
+              else:
+                  for idx, item in enumerate(links):
+                      if not isinstance(item, dict):
+                          errors.append(f"{config_path}: contact_links[{idx}] must be a mapping")
+                          continue
+                      for req in ("name", "url", "about"):
+                          val = item.get(req)
+                          if not isinstance(val, str) or not val.strip():
+                              errors.append(f"{config_path}: contact_links[{idx}].{req} is required")
+                      url = item.get("url", "")
+                      if isinstance(url, str) and not re.match(r"^https?://", url):
+                          errors.append(f"{config_path}: contact_links[{idx}].url must start with http(s)://")
+
+          for path in sorted(template_dir.glob("*.y*ml")):
+              if path.name == "config.yml":
+                  continue
+              try:
+                  data = yaml.safe_load(path.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  errors.append(f"{path}: invalid YAML ({exc})")
+                  continue
+              if not isinstance(data, dict):
+                  errors.append(f"{path}: root must be a mapping")
+                  continue
+              for req in ("name", "description", "body"):
+                  if req not in data:
+                      errors.append(f"{path}: missing required key '{req}'")
+
+          md_files = sorted(template_dir.glob("*.md"))
+          if not md_files:
+              errors.append(f"{template_dir}: expected at least one Markdown issue template")
+
+          for path in md_files:
+              text = path.read_text(encoding="utf-8")
+              match = re.match(r"^---\s*\n(.*?)\n---\s*\n", text, flags=re.DOTALL)
+              if not match:
+                  errors.append(f"{path}: missing or malformed YAML frontmatter")
+                  continue
+              try:
+                  fm = yaml.safe_load(match.group(1))
+              except Exception as exc:
+                  errors.append(f"{path}: invalid frontmatter YAML ({exc})")
+                  continue
+              if not isinstance(fm, dict):
+                  errors.append(f"{path}: frontmatter must be a mapping")
+                  continue
+              for req in ("name", "about"):
+                  val = fm.get(req)
+                  if not isinstance(val, str) or not val.strip():
+                      errors.append(f"{path}: frontmatter missing '{req}'")
+              if "labels" in fm and not isinstance(fm["labels"], (list, str)):
+                  errors.append(f"{path}: frontmatter 'labels' must be a list or string")
+
+          if errors:
+              for err in errors:
+                  print(f"::error::{err}")
+              sys.exit(1)
+
+          print("All issue templates and config.yml passed validation.")
+          PY
+
+      - name: Check contact_links (repo paths + rate-limit safe HTTP)
+        shell: bash
+        run: |
+          set -euo pipefail
+          python - ".github/ISSUE_TEMPLATE/config.yml" <<'PY'
+          import pathlib
+          import re
+          import sys
+          import time
+          import urllib.error
+          import urllib.request
+          import yaml
+
+          config_path = pathlib.Path(sys.argv[1])
+          cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+          links = cfg.get("contact_links") or []
+
+          repo_errors: list[str] = []
+          warnings: list[str] = []
+          seen_urls: set[str] = set()
+
+          # Match https://github.com/<owner>/<repo>/(blob|tree)/<ref>/<path>
+          gh_repo_re = re.compile(r"^https://github\.com/[^/]+/[^/]+/(?:blob|tree)/[^/]+/(.+?)(?:[?#].*)?$")
+
+          def probe_url(url: str) -> tuple[str, str]:
+              headers = {
+                  "User-Agent": "CrystalCastleX-LinkCheck/1.0",
+                  "Accept": "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
+              }
+              for method in ("HEAD", "GET"):
+                  req = urllib.request.Request(url, method=method, headers=headers)
+                  try:
+                      with urllib.request.urlopen(req, timeout=8) as resp:
+                          code = getattr(resp, "status", 200)
+                          return ("ok", f"{method} -> {code}")
+                  except urllib.error.HTTPError as exc:
+                      code = exc.code
+                      if method == "HEAD" and code in (403, 405):
+                          continue
+                      retry_after = exc.headers.get("Retry-After", "") if exc.headers else ""
+                      remaining = exc.headers.get("x-ratelimit-remaining", "") if exc.headers else ""
+                      if code in (403, 429) and (remaining == "0" or retry_after or code == 429):
+                          return ("rate_limit", f"HTTP {code} (remaining={remaining or '?'}, retry-after={retry_after or '?'})")
+                      if code >= 500:
+                          return ("transient", f"HTTP {code}")
+                      return ("broken", f"HTTP {code}")
+                  except Exception as exc:
+                      return ("transient", str(exc)[:140])
+              return ("transient", "HEAD/GET exhausted")
+
+          for item in links:
+              if not isinstance(item, dict):
+                  continue
+              name = str(item.get("name") or "unnamed")
+              url = str(item.get("url") or "").strip()
+              if not url:
+                  continue
+
+              # 1. Verify local repo path first (no network / no rate limit)
+              m = gh_repo_re.match(url)
+              if m:
+                  rel_path = pathlib.Path(m.group(1))
+                  if not rel_path.exists():
+                      repo_errors.append(f"contact_link '{name}' points to missing repo path '{rel_path}' ({url})")
+                      continue
+                  print(f"[repo-ok] {name}: {rel_path}")
+
+              # 2. Deduplicate external HTTP probes
+              if url in seen_urls:
+                  continue
+              seen_urls.add(url)
+
+              status, detail = probe_url(url)
+              if status == "ok":
+                  print(f"[http-ok] {name}: {detail}")
+              elif status in ("rate_limit", "transient"):
+                  warnings.append(f"contact_link '{name}' skipped/soft-failed due to {status}: {detail} ({url})")
+                  time.sleep(0.5)
+              else:
+                  # 404 / 410 etc. on non-repo links
+                  warnings.append(f"contact_link '{name}' returned {detail} ({url})")
+
+          for w in warnings:
+              print(f"::warning::{w}")
+
+          if repo_errors:
+              for e in repo_errors:
+                  print(f"::error::{e}")
+              sys.exit(1)
+          PY
+

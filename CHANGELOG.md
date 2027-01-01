@@ -1,5 +1,9 @@
 ## [0.1.10](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.9...v0.1.10) (2027-01-01)
 
+## 2027-01-01 — PR #112: Create web/vercel.json (@zyntromedia)
+- Merge commit: `433f9b40bbcfab2c4ccbbb82ef554fd8d6665a0a`
+
+
 ## [0.1.9](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.8...v0.1.9) (2027-01-01)
 
 ## [0.1.8](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.7...v0.1.8) (2027-01-01)

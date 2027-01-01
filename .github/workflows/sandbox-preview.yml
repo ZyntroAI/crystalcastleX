@@ -1,49 +1,145 @@
 name: Sandbox Preview per PR
+
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
+
 concurrency:
   group: preview-${{ github.event.pull_request.number }}
   cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   deploy:
-    if: github.event.action != 'closed'
+    name: Deploy PR Preview
+    if: >-
+      github.event.action != 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
-    environment: preview
+    timeout-minutes: 20
+    environment:
+      name: preview
+      url: https://pr-${{ github.event.pull_request.number }}.preview.yourdomain.com
+    permissions:
+      contents: read
+      packages: write
+      pull-requests: write
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - uses: docker/login-action@v3
+      - name: Checkout PR head
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Normalize image tag (lowercase)
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          REPO_LOWER="$(printf '%s' "${{ github.repository }}" | tr '[:upper:]' '[:lower:]')"
+          PR_NUM="${{ github.event.pull_request.number }}"
+          SHORT_SHA="${{ github.sha }}"
+          IMAGE="ghcr.io/${REPO_LOWER}:pr-${PR_NUM}-${SHORT_SHA}"
+          echo "image=${IMAGE}" >> "${GITHUB_OUTPUT}"
+          echo "pr_dir=/opt/preview/pr-${PR_NUM}" >> "${GITHUB_OUTPUT}"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+
+      - name: Build and push preview image
+        uses: docker/build-push-action@v6
         with:
+          context: .
           push: true
-          tags: ghcr.io/${{ github.repository }}:pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          tags: ${{ steps.meta.outputs.image }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
       - name: Deploy to sandbox host
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.SANDBOX_HOST }}
+          username: ${{ secrets.SANDBOX_USER }}
           key: ${{ secrets.SANDBOX_SSH_KEY }}
+          port: ${{ vars.SANDBOX_SSH_PORT || '22' }}
+          script_stop: true
           script: |
-            cd /opt/preview/pr-${{ github.event.pull_request.number }}
-            echo "IMAGE=ghcr.io/${{ github.repository }}:pr-${{ github.event.pull_request.number }}-${{ github.sha }}" > .env
-            docker compose up -d --force-recreate
+            set -euo pipefail
+            PR_DIR="${{ steps.meta.outputs.pr_dir }}"
+            IMAGE="${{ steps.meta.outputs.image }}"
+            EXPECTED_SHA="${{ github.sha }}"
+            PR_NUM="${{ github.event.pull_request.number }}"
+
+            mkdir -p "${PR_DIR}"
+            cd "${PR_DIR}"
+
+            cat > .env <<EOF
+            IMAGE=${IMAGE}
+            PR_NUMBER=${PR_NUM}
+            GIT_SHA=${EXPECTED_SHA}
+            EOF
+
+            if [ ! -f docker-compose.yml ] && [ -f /opt/preview/templates/docker-compose.preview.yml ]; then
+              cp /opt/preview/templates/docker-compose.preview.yml docker-compose.yml
+            fi
+
+            docker compose pull
+            docker compose up -d --remove-orphans --force-recreate
+
+            for i in $(seq 1 18); do
+              if curl -fsS -H "Cache-Control: no-store" "http://127.0.0.1:$((18000 + (PR_NUM % 1000)))/api/health" >/dev/null 2>&1; then
+                echo "Preview health check passed on attempt ${i}"
+                break
+              fi
+              if [ "$i" -eq 18 ]; then
+                docker compose logs --tail=50
+                exit 1
+              fi
+              sleep 5
+            done
+
       - name: Comment preview URL on PR
         uses: marocchino/sticky-pull-request-comment@v2
         with:
+          header: sandbox-preview
           message: |
             🚀 **Preview ready:** https://pr-${{ github.event.pull_request.number }}.preview.yourdomain.com
-            Commit: `${{ github.sha }}`
+            - Commit: `${{ github.sha }}`
+            - Image: `${{ steps.meta.outputs.image }}`
+
   cleanup:
-    if: github.event.action == 'closed'
+    name: Tear Down PR Preview
+    if: >-
+      github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: preview
+    permissions:
+      contents: read
+
     steps:
       - name: Tear down preview
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.SANDBOX_HOST }}
+          username: ${{ secrets.SANDBOX_USER }}
           key: ${{ secrets.SANDBOX_SSH_KEY }}
-          script: docker compose -f /opt/preview/pr-${{ github.event.pull_request.number }}/docker-compose.yml down -v || true
+          port: ${{ vars.SANDBOX_SSH_PORT || '22' }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            PR_DIR="/opt/preview/pr-${{ github.event.pull_request.number }}"
+            if [ -f "${PR_DIR}/docker-compose.yml" ]; then
+              docker compose -f "${PR_DIR}/docker-compose.yml" down -v --remove-orphans || true
+            fi
+            rm -rf "${PR_DIR}"

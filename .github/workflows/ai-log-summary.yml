@@ -2,44 +2,135 @@ name: AI Log Summary
 
 on:
   workflow_dispatch:
+    inputs:
+      target_run_id:
+        description: "Optional CI workflow_run ID to download logs from"
+        type: string
+        default: ""
+      commit_to_repo:
+        description: "Commit summary under update/ (use cautiously on protected branches)"
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["CI"]
     types: [completed]
 
+concurrency:
+  group: ai-log-summary-${{ github.event.workflow_run.id || github.ref }}
+  cancel-in-progress: true
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   summarize:
+    name: Summarize CI Logs with AI
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Download logs
+      - name: Validate OPENAI_API_KEY secret
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${OPENAI_API_KEY}" ]; then
+            echo "::error::OPENAI_API_KEY is missing or empty."
+            exit 1
+          fi
+
+      - name: Prepare log & output directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p logs update
+
+      - name: Download CI workflow logs artifact
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: workflow-logs
           path: logs/
-        continue-on-error: true
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id || inputs.target_run_id }}
 
-      - name: Setup Node
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: "22"
+          cache: "npm"
 
-      - name: Install deps
-        run: npm install openai
+      - name: Install OpenAI SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "package-lock.json" ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-save --no-audit --no-fund "openai@^4.0.0"
+          fi
 
       - name: Run AI summarizer
-        run: node scripts/ai-summarize-log.js
+        id: summarize
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-
-      - name: Commit summary
+          CI_WORKFLOW_RUN_ID: ${{ github.event.workflow_run.id || inputs.target_run_id }}
+          CI_WORKFLOW_CONCLUSION: ${{ github.event.workflow_run.conclusion || 'manual' }}
+          LOG_DIR: logs
+          OUT_DIR: update
+        shell: bash
         run: |
-          git config user.name "ai-summary-bot"
-          git config user.email "bot@users.noreply.github.com"
+          set -euo pipefail
+          if [ ! -f "scripts/ai-summarize-log.js" ]; then
+            echo "::error::Missing scripts/ai-summarize-log.js"
+            exit 1
+          fi
+          node scripts/ai-summarize-log.js
+
+          if [ -f "update/SUMMARY.md" ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+            {
+              echo "### AI Log Summary"
+              echo ""
+              cat "update/SUMMARY.md"
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Upload summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-log-summary-${{ github.run_id }}
+          path: update/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Commit summary to branch (when enabled)
+        if: >-
+          github.event_name == 'workflow_dispatch' &&
+          inputs.commit_to_repo == true
+        env:
+          BRANCH_REF: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
           git add update/
-          git commit -m "🤖 AI log summary ${{ github.run_id }}" || echo "no changes"
-          git push
+          if git diff --cached --quiet; then
+            echo "No changes in update/ to commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "chore(logs): AI log summary (run ${{ github.run_id }})"
+          git pull --rebase origin "${BRANCH_REF}"
+          git push origin "HEAD:${BRANCH_REF}"

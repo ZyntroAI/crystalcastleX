@@ -1,0 +1,89 @@
+How to check package visibility settings
+
+You can check visibility from the package page in GitHub, or indirectly by pulling without credentials.
+
+## Check in the GitHub UI
+
+For a personal account:
+
+1. Go to your profile and open the **Packages** tab.
+2. Select the container package.
+3. Click **Package settings**.
+4. Look at the **Danger Zone** section near the bottom.
+5. The current state is shown next to **Change visibility**. If it says **Public**, anonymous pulls are allowed .
+
+For an organization:
+
+1. Open the organization's **Packages** tab.
+2. Select the container image.
+3. Open **Package settings**.
+4. Check **Danger Zone → Change visibility**.[1]
+
+The package page itself also shows a visibility label near the package name in most layouts.
+
+## Check by Pulling Anonymously
+
+This is the most reliable functional test:
+
+```bash
+docker logout ghcr.io
+docker pull ghcr.io/<owner>/<repo>:<tag>
+```
+
+- Pull succeeds → the package is public and anonymously accessible.
+- `unauthorized` or `denied` → the package is private, or the path/tag is wrong.[2]
+
+Log back in afterward if you need private registry access:
+
+```bash
+echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+```
+
+## Check the Scope Carefully
+
+Three separate settings are often confused:
+
+- **Repository visibility** — whether the source repo is public or private.
+- **Package visibility** — whether the container image is public or private.
+- **Package linkage** — whether the package is connected to a repository.
+
+A public repository does not make its container package public. Package visibility is independent and must be set explicitly.[2]
+
+## Check Organization Restrictions
+
+If the package is stuck as private or the visibility option is unavailable:
+
+1. Open the organization's **Settings → Packages**.
+2. Check whether members are allowed to change container package visibility to public.
+3. Ask an organization owner to enable it if the option is locked.
+
+## Check via API
+
+If you have `gh` authenticated with `read:packages`:
+
+```bash
+gh api /user/packages/container/<package-name> --jq '.visibility'
+```
+
+For an organization package:
+
+```bash
+gh api /orgs/<org>/packages/container/<package-name> --jq '.visibility'
+```
+
+The response includes a `visibility` field with values such as `public` or `private`.
+
+## Verify After Changing
+
+After setting it to public, confirm from a clean state:
+
+```bash
+docker logout ghcr.io
+docker pull ghcr.io/<owner>/<repo>:latest
+```
+
+If that still returns `denied`, recheck the exact lowercase image path and confirm the package is linked to the expected repository.[2]
+
+การอ้างอิง:
+[1] Configuring a package's access control and visibility https://docs.github.com/en/enterprise-cloud@latest/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility
+[2] How to fix ghcr.io denied when pulling a public Docker image https://jacar.es/en/fix-ghcr-io-denied-public-image/

@@ -48,7 +48,7 @@ jobs:
 
       - name: Run Trivy scan (SARIF)
         id: trivy-scan
-        uses: aquasecurity/trivy-action@0.30.0 # แนะนำให้ pin เป็น tag/SHA ที่ทีมตรวจสอบแล้ว
+        uses: aquasecurity/trivy-action@v0.36.0 # แนะนำให้ pin เป็น tag/SHA ที่ทีมตรวจสอบแล้ว
         with:
           image-ref: local:scan
           format: sarif

@@ -1,5 +1,9 @@
 ## [0.1.16](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.15...v0.1.16) (2027-01-01)
 
+## 2027-01-01 — PR #119: Create .github/workflows/release-draft.yml (@zyntromedia)
+- Merge commit: `9cac65f812927a7a3cd56eef0d52432c3e9f9347`
+
+
 ## [0.1.15](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.14...v0.1.15) (2027-01-01)
 
 ## [0.1.14](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.13...v0.1.14) (2027-01-01)

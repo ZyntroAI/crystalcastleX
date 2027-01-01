@@ -1,51 +1,44 @@
-# =============================================
-# CrystalCastle X — Code Owners Configuration
-# Location: .github/CODEOWNERS
-# GitHub uses THIS file, NOT the one at repo root
-# =============================================
+# Default owners for the repository (fallback when no specific rule matches)
+* @ZyntroAI/core-maintainers
 
-# ── Global Default ──
-*  @ZyntroAI/crystalcastle-maintainers
+# Governance, security policy & release metadata
+/SECURITY.md @ZyntroAI/security-team @ZyntroAI/core-maintainers
+/CHANGELOG.md @ZyntroAI/release-managers @ZyntroAI/core-maintainers
+/CONTRIBUTING.md @ZyntroAI/core-maintainers
+/.github/pull_request_template.md @ZyntroAI/core-maintainers
+/.github/CODEOWNERS @ZyntroAI/security-team @ZyntroAI/core-maintainers
 
-# ── Documentation & Knowledge Base ──
-/docs/*               @ZyntroAI/docs-team
-/docs/**/*            @ZyntroAI/docs-team
-*.md                  @ZyntroAI/docs-team @ZyntroAI/crystalcastle-maintainers
+# AI Agent constitutions, rules, sub-agents & Copilot instructions
+/AGENTS.md @ZyntroAI/platform-leads @ZyntroAI/security-team
+/CLAUDE.md @ZyntroAI/platform-leads @ZyntroAI/security-team
+/.claude/ @ZyntroAI/platform-leads @ZyntroAI/security-team
+/.github/copilot-instructions.md @ZyntroAI/platform-leads
+/.github/instructions/ @ZyntroAI/platform-leads
 
-# ── Frontend Code ──
-Frontend/*            @ZyntroAI/frontend-team
-app/                  @ZyntroAI/frontend-team
-pages/                @ZyntroAI/frontend-team
-public/*              @ZyntroAI/frontend-team
-*.jsx                 @ZyntroAI/frontend-team
-*.tsx                 @ZyntroAI/frontend-team
+# Backend (Python 3.12+ / FastAPI / SQLAlchemy 2.x / Alembic)
+/backend/ @ZyntroAI/backend-leads
+/app/ @ZyntroAI/backend-leads
+/**/alembic/ @ZyntroAI/backend-leads @ZyntroAI/dba-reviewers
+**/migrations/ @ZyntroAI/backend-leads @ZyntroAI/dba-reviewers
+/pyproject.toml @ZyntroAI/backend-leads @ZyntroAI/security-team
+/requirements*.txt @ZyntroAI/backend-leads @ZyntroAI/security-team
 
-# ── Backend Code ──
-Backend/*             @ZyntroAI/backend-team
-api/                  @ZyntroAI/backend-team
-*.py                  @ZyntroAI/backend-team @ZyntroAI/python-reviewers
+# Frontend (React / TypeScript / Vite / Next.js / ClientHub MVP)
+/frontend/ @ZyntroAI/frontend-leads
+/src/ @ZyntroAI/frontend-leads
+/apps/ @ZyntroAI/frontend-leads
+/packages/ @ZyntroAI/frontend-leads
+/tsconfig*.json @ZyntroAI/frontend-leads
+/eslint.config.* @ZyntroAI/frontend-leads
+/turbo.json @ZyntroAI/frontend-leads @ZyntroAI/devops-sre
+/vercel.json @ZyntroAI/frontend-leads @ZyntroAI/devops-sre
+/.vercelignore @ZyntroAI/frontend-leads @ZyntroAI/devops-sre
+/pnpm-lock.yaml @ZyntroAI/frontend-leads @ZyntroAI/security-team
 
-# ── Shared / Library Code ──
-src/*                 @ZyntroAI/developers
-lib/*                 @ZyntroAI/developers
-Package/*             @ZyntroAI/developers
-
-# ── CI/CD & Workflows ──
-.github/workflows/*   @ZyntroAI/devops-team
-*.yml                 @ZyntroAI/devops-team
-*.yaml                @ZyntroAI/devops-team
-Dockerfile            @ZyntroAI/devops-team
-docker-compose.yml    @ZyntroAI/devops-team
-netlify.toml          @ZyntroAI/devops-team
-vercel.json           @ZyntroAI/devops-team
-
-# ── Security & Compliance ──
-SECURITY.md           @ZyntroAI/security-team
-.github/dependabot.yml @ZyntroAI/security-team
-CODE_OF_CONDUCT.md    @ZyntroAI/security-team @ZyntroAI/steering-group
-
-# ── Configuration ──
-package.json          @ZyntroAI/developers @ZyntroAI/devops-team
-package-lock.json     @ZyntroAI/developers
-tsconfig.json         @ZyntroAI/developers
-.env.example          @ZyntroAI/backend-team @ZyntroAI/security-team
+# Infra, CI/CD workflows, Helm, Kubernetes & release automation
+/.github/workflows/ @ZyntroAI/devops-sre @ZyntroAI/security-team
+/.github/workflows/release-draft.yml @ZyntroAI/release-managers @ZyntroAI/devops-sre
+/deploy/ @ZyntroAI/devops-sre
+/helm/ @ZyntroAI/devops-sre @ZyntroAI/security-team
+/k8s/ @ZyntroAI/devops-sre @ZyntroAI/security-team
+/Dockerfile* @ZyntroAI/devops-sre @ZyntroAI/security-team

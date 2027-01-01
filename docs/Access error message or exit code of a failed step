@@ -1,0 +1,190 @@
+Access error message or exit code of a failed step
+
+GitHub doesn't expose a failed step's exit code or error text through a built-in context. You can read `steps.<id>.outcome`, capture the exit code yourself into an output, and save stderr to a file.
+
+## Check Step Status
+
+```yaml
+      - name: Run tests
+        id: test
+        run: npm test
+
+      - name: Handle failure
+        if: failure()
+        run: echo "Step result: ${{ steps.test.outcome }}"
+```
+
+Useful values:
+
+- `steps.test.outcome` — the real result, such as `failure`.
+- `steps.test.conclusion` — result after `continue-on-error`.
+- `job.status` — current job status.
+
+There is no `steps.test.exit_code` or `steps.test.error` context.
+
+## Capture the Exit Code
+
+```yaml
+      - name: Run tests
+        id: test
+        continue-on-error: true
+        run: |
+          set +e
+          npm test
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Report failure
+        if: steps.test.outcome == 'failure'
+        run: |
+          echo "Tests failed with exit code ${{ steps.test.outputs.exit_code }}"
+```
+
+Writing to `$GITHUB_OUTPUT` before exiting makes the code available to later steps even though the step failed.
+
+## Capture stderr and stdout
+
+```yaml
+      - name: Run tests
+        id: test
+        continue-on-error: true
+        run: |
+          set +e
+          npm test > test-output.log 2>&1
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - name: Show failure details
+        if: steps.test.outcome == 'failure'
+        run: |
+          echo "Exit code: ${{ steps.test.outputs.exit_code }}"
+          echo "--- Last 50 lines ---"
+          tail -n 50 test-output.log
+```
+
+The log file persists on the runner for later steps in the same job.
+
+## Preserve the Real Exit Code Through a Pipe
+
+```yaml
+      - name: Run tests
+        id: test
+        continue-on-error: true
+        run: |
+          set +e
+          npm test 2>&1 | tee test-output.log
+          code=${PIPESTATUS[0]}
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+```
+
+`PIPESTATUS[0]` captures `npm test`'s status, not `tee`'s. Without it, the pipeline reports success whenever `tee` succeeds.
+
+Alternatively:
+
+```bash
+set -o pipefail
+npm test 2>&1 | tee test-output.log
+```
+
+## Capture All Failures in a Script
+
+```bash
+#!/usr/bin/env bash
+set -uo pipefail
+
+run_check() {
+  local name="$1"
+  shift
+
+  echo "::group::$name"
+  "$@" 2>&1 | tee "$name.log"
+  local code=${PIPESTATUS[0]}
+  echo "::endgroup::"
+
+  if (( code != 0 )); then
+    echo "::error title=$name failed::Exit code $code"
+  fi
+
+  return "$code"
+}
+
+run_check lint npm run lint
+run_check typecheck npm run typecheck
+run_check test npm test
+```
+
+The `::error` workflow command creates an annotation on the run with the step name and exit code.
+
+## Publish a Summary
+
+```yaml
+      - name: Write failure summary
+        if: failure()
+        run: |
+          {
+            echo "## Test failure"
+            echo ""
+            echo "Exit code: \`${{ steps.test.outputs.exit_code }}\`"
+            echo ""
+            echo '```'
+            tail -n 30 test-output.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+```
+
+This surfaces the error directly on the workflow run page.
+
+## Across Jobs
+
+Files and step outputs don't cross job boundaries automatically. Upload the log and pass the exit code as a job output:
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    outputs:
+      exit_code: ${{ steps.test.outputs.exit_code }}
+
+    steps:
+      - id: test
+        continue-on-error: true
+        run: |
+          set +e
+          npm test > test-output.log 2>&1
+          code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
+
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: test-output.log
+
+  report:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-output
+
+      - run: |
+          echo "Exit code: ${{ needs.test.outputs.exit_code }}"
+          tail -n 50 test-output.log
+```
+
+## Important Limits
+
+- A step can fail before writing an output, leaving it empty.
+- `continue-on-error` changes the conclusion but not the outcome.
+- Command output is available in logs, but there's no API field for a step's stderr.
+- Job outputs containing secrets are skipped.
+- A cancelled step may not write outputs at all.
+
+The practical pattern is: set `continue-on-error: true`, capture `$?` or `PIPESTATUS[0]` into `$GITHUB_OUTPUT`, tee output to a file, then react with `if: steps.<id>.outcome == 'failure'`.
+

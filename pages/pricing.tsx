@@ -1,76 +1,81 @@
-import { useEffect, useState } from 'react'
-import { createClient } from '@supabase/supabase-js'
+import React, { useMemo, useState } from "react";
 
-const supabase = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-)
+interface Tier {
+  id: string;
+  name: string;
+  monthlyPriceThb: number;
+  summary: string;
+  features: string[];
+}
 
-export default function PricingPage() {
-  const [user, setUser] = useState<any>(null)
-  const [subscription, setSubscription] = useState<any>(null)
+const TIERS: readonly Tier[] = [
+  {
+    id: "starter",
+    name: "Starter",
+    monthlyPriceThb: 4900,
+    summary: "Offline-capable ClientHub MVP & print-ready quotes",
+    features: ["Local/JSON quote drafts", "PDF/@media print sheet", "Basic health check"],
+  },
+  {
+    id: "growth",
+    name: "Growth",
+    monthlyPriceThb: 14900,
+    summary: "Multi-agent governance, CI/CD gates & SHA verification",
+    features: ["CODEOWNERS & PR guards", "Automated draft releases", "Smoke & cache assertions"],
+  },
+];
 
-  useEffect(() => {
-    const fetchUser = async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      setUser(user)
+export default function PricingPage(): React.JSX.Element {
+  const [selectedId, setSelectedId] = useState<string>("starter");
+  const [includeVat, setIncludeVat] = useState<boolean>(true);
 
-      if (user) {
-        const { data } = await supabase
-          .from('subscriptions')
-          .select('*')
-          .eq('user_id', user.id)
-          .single()
-        setSubscription(data)
-      }
-    }
-    fetchUser()
-  }, [])
-
-  const subscribe = async (plan: string) => {
-    if (!user) {
-      alert("Please log in first")
-      return
-    }
-
-    const res = await fetch('/api/checkout', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ plan, userId: user.id })
-    })
-    const { url } = await res.json()
-    window.location.href = url
-  }
+  const quote = useMemo(() => {
+    const tier = TIERS.find((t) => t.id === selectedId) ?? TIERS[0];
+    const subtotal = tier.monthlyPriceThb;
+    const vat = includeVat ? Math.round(subtotal * 0.07) : 0;
+    return { tier, subtotal, vat, total: subtotal + vat };
+  }, [selectedId, includeVat]);
 
   return (
-    <div>
-      <h1>Choose Your Plan</h1>
-      <div className="plans">
-        <div className="plan">
-          <h2>Free</h2>
-          <p>• 5 videos/day<br/>• Watermark included</p>
-          <button disabled>Current Plan</button>
-        </div>
-        <div className="plan">
-          <h2>Pro</h2>
-          <p>• Unlimited videos<br/>• No watermark<br/>• Priority support</p>
-          <button onClick={() => subscribe('pro')}>Upgrade</button>
-        </div>
-        <div className="plan">
-          <h2>Enterprise</h2>
-          <p>• Custom branding<br/>• Analytics dashboard<br/>• Dedicated support</p>
-          <button onClick={() => subscribe('enterprise')}>Contact Sales</button>
-        </div>
-      </div>
+    <main className="pricing-page">
+      <header className="pricing-header no-print">
+        <h1>CrystalCastle X Plans</h1>
+        <label>
+          <input
+            type="checkbox"
+            checked={includeVat}
+            onChange={(e) => setIncludeVat(e.target.checked)}
+          />
+          Include VAT 7%
+        </label>
+      </header>
 
-      {subscription && (
-        <div className="status">
-          <h3>Your Subscription Status</h3>
-          <p>Plan: {subscription.plan}</p>
-          <p>Status: {subscription.status}</p>
-          <p>Valid until: {subscription.end_date || 'N/A'}</p>
-        </div>
-      )}
-    </div>
-  )
+      <section className="tier-grid no-print" aria-label="Pricing tiers">
+        {TIERS.map((tier) => (
+          <button
+            key={tier.id}
+            type="button"
+            onClick={() => setSelectedId(tier.id)}
+            aria-pressed={tier.id === selectedId}
+          >
+            <strong>{tier.name}</strong>
+            <span>{tier.monthlyPriceThb.toLocaleString("en-US")} THB/mo</span>
+            <p>{tier.summary}</p>
+          </button>
+        ))}
+      </section>
+
+      <section id="printQuoteSheet" className="quote-sheet">
+        <h2>Quote Summary — {quote.tier.name}</h2>
+        <p>Subtotal: {quote.subtotal.toLocaleString("en-US")} THB</p>
+        <p>VAT (7%): {quote.vat.toLocaleString("en-US")} THB</p>
+        <p>
+          <strong>Total: {quote.total.toLocaleString("en-US")} THB</strong>
+        </p>
+        <button type="button" className="no-print" onClick={() => window.print()}>
+          Print / Save PDF
+        </button>
+      </section>
+    </main>
+  );
 }

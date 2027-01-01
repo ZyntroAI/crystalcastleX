@@ -1,0 +1,185 @@
+เปรียบเทียบ ClickHouse กับ Elasticsearch สำหรับ Log
+
+สรุปสั้น: **ClickHouse เหมาะกับ log analytics ปริมาณมหาศาลที่ต้องการ aggregation เร็วและต้นทุนต่ำ ส่วน Elasticsearch เหมาะกับ full-text search, การสอบสวนเหตุการณ์ และทีมที่ต้องการ Kibana กับ ecosystem พร้อมใช้**[1][2]
+
+## เปรียบเทียบภาพรวม
+
+| มิติ | ClickHouse | Elasticsearch |
+|---|---|---|
+| รูปแบบฐานข้อมูล | Columnar OLAP | Inverted index + doc values |
+| จุดแข็งหลัก | Aggregation, filter, group by, percentile | Full-text search, relevance ranking |
+| การค้นคำแบบข้อความ | ทำได้ผ่าน text index แต่ไม่มี relevance scoring | เด่นมาก มี BM25, fuzzy, phrase, highlighting |
+| การบีบอัด | สูง มัก 5–10 เท่า หรือมากกว่า | ต่ำกว่า เพราะเก็บหลายโครงสร้าง |
+| ความเร็ว aggregation | เร็วมากที่ปริมาณสูง | ช้ากว่าเมื่อข้อมูลใหญ่ |
+| ความเร็ว full-text | ดีแต่ไม่ยืดหยุ่นเท่า | เร็วและแม่นกว่า |
+| SQL | รองรับเต็มรูปแบบ | ใช้ ES|QL หรือ Query DSL |
+| Ecosystem | น้อยกว่า แต่เติบโตเร็ว | ใหญ่มาก มี Kibana, SIEM, APM |
+| การดูแล | ต้องออกแบบ schema และ ordering key | จัดการง่ายกว่าในบางกรณี แต่ใช้ resource สูง |
+| ต้นทุนที่ปริมาณมาก | ต่ำกว่า | สูงกว่า |
+
+## Storage และต้นทุน
+
+Elasticsearch เก็บข้อมูลหลายชุดเพื่อรองรับการค้นหา การดึงเอกสาร และการ aggregation ทำให้ใช้พื้นที่มาก ขณะที่ ClickHouse เก็บแบบ columnar และบีบอัดด้วย ZSTD จึงมักใช้พื้นที่น้อยกว่าหลายเท่า[3][4]
+
+รายงานเปรียบเทียบพบว่า ClickHouse ใช้พื้นที่ดิสก์น้อยกว่า Elasticsearch ประมาณ 5 เท่าในชุดข้อมูล log ขนาดใหญ่ และ query ได้เร็วกว่า 4–6 เท่าในงาน analytical[5]
+
+อย่างไรก็ตาม ตัวเลขเหล่านี้ขึ้นกับ schema, ชนิด query และการตั้งค่า ไม่ควรใช้เป็นตัวเลขรับประกันโดยไม่ทดสอบกับข้อมูลจริงขององค์กร
+
+## การค้นหา
+
+### Elasticsearch
+
+เหมาะเมื่อผู้ใช้:
+
+- พิมพ์คำค้นแล้วต้องการผลลัพธ์ที่ตรงที่สุดก่อน
+- ต้องการ fuzzy matching และการสะกดผิดเล็กน้อย
+- ต้องการ highlight คำที่พบ
+- ค้นหาข้ามฟิลด์ที่ไม่รู้ล่วงหน้า
+- ใช้ Kibana สำรวจ log และสร้าง dashboard
+
+จุดแข็งนี้มาจาก inverted index และ BM25 ที่ออกแบบมาเพื่อการจัดอันดับความเกี่ยวข้องโดยเฉพาะ[1][6]
+
+### ClickHouse
+
+เหมาะเมื่อผู้ใช้:
+
+- กรองตามเวลา service หรือคำสำคัญที่รู้ล่วงหน้า
+- นับจำนวน หาค่าเฉลี่ย percentile และ group by
+- join กับข้อมูลมิติ เช่น รายชื่อ service หรือ tenant
+- query ข้อมูลย้อนหลังหลายเดือนหรือหลายปี
+- ต้องการผลลัพธ์ที่แน่นอนและรวดเร็วจาก SQL
+
+ClickHouse ไม่ได้ออกแบบมาเพื่อจัดอันดับความเกี่ยวข้องของข้อความ จึงไม่เหมาะกับ search experience แบบ search engine[6][7]
+
+## Performance
+
+| งาน | ผู้ชนะ |
+|---|---|
+| นับ error ต่อชั่วโมง | ClickHouse |
+| หา p95 latency แยกตาม service | ClickHouse |
+| ค้นหาข้อความอิสระ | Elasticsearch |
+| ค้นหาคำที่สะกดผิด | Elasticsearch |
+| Aggregate ข้อมูลหลายพันล้านแถว | ClickHouse |
+| ค้นหาเอกสารเดียวจาก ID | ทั้งสองทำได้ |
+| Dashboard แบบ time-series | ClickHouse  usually เร็วกว่า |
+| Incident investigation แบบ Ad hoc | Elasticsearch ยืดหยุ่นกว่า |
+
+## การออกแบบ Schema
+
+### ClickHouse
+
+ต้องออกแบบล่วงหน้า:
+
+- เลือก `ORDER BY` ให้ตรงกับ pattern การค้น เช่น `(tenant_id, service, timestamp)`
+- เลือก partition ตามเดือนหรือวัน
+- กำหนดชนิดข้อมูลให้แคบที่สุด
+- ใช้ `LowCardinality` กับคอลัมน์ที่มีค่าซ้ำ
+- สร้าง skip index สำหรับคอลัมน์ที่กรองบ่อย
+- ระวังการ query ที่ไม่ตรงกับ ordering key
+
+ข้อดีคือควบคุมประสิทธิภาพได้ชัดเจน แต่ต้องมีความรู้ด้าน schema[1]
+
+### Elasticsearch
+
+ยืดหยุ่นกว่า:
+
+- เพิ่มฟิลด์ใหม่ได้ง่าย
+- mapping ปรับได้บ้างโดยไม่ต้อง rebuild
+- จัดการ index lifecycle และ rollover อัตโนมัติ
+- เหมาะกับข้อมูลที่ schema ยังไม่นิ่ง
+
+แต่การใช้ resource สูงและการจัดการ cluster ที่ใหญ่ขึ้นเรื่อย ๆ อาจกลายเป็นภาระ[3]
+
+## Ecosystem และการปฏิบัติการ
+
+### Elasticsearch
+
+ได้เปรียบชัดเจนเมื่อต้องการ:
+
+- Kibana สำหรับสำรวจ log
+- SIEM สำหรับ security analytics
+- APM และ tracing
+- Alerting ในตัว
+- การเชื่อมต่อกับเครื่องมือและ plugin จำนวนมาก
+- บริการ managed จากผู้ให้บริการหลายราย
+
+### ClickHouse
+
+เหมาะกับทีมที่มีอยู่แล้ว:
+
+- Grafana สำหรับ dashboard
+- SQL-based analytics
+- ระบบ data lake หรือ object storage
+- ทีม data engineering ที่ถนัด SQL
+
+Ecosystem เล็กกว่า แต่ Integrations หลักมีครบและเติบโตต่อเนื่อง[2]
+
+## เมื่อไรควรเลือกอะไร
+
+### เลือก Elasticsearch เมื่อ
+
+- การค้นหาข้อความอิสระเป็นฟีเจอร์หลัก
+- ต้องสอบสวนเหตุการณ์และต้องการ Kibana
+- ต้องการ SIEM และ security analytics
+- ทีมเล็กและต้องการระบบพร้อมใช้
+- ปริมาณข้อมูลยังไม่ถึงระดับที่ต้นทุนเป็นปัญหาหลัก
+
+### เลือก ClickHouse เมื่อ
+
+- Log เป็น structured event ที่มี schema ชัด
+- งานหลักคือ aggregate, dashboard และ alert
+- เก็บข้อมูลปริมาณมากเป็นเวลานาน
+- ต้นทุน storage เป็นข้อจำกัดสำคัญ
+- ทีมถนัด SQL และพร้อมออกแบบ schema
+- ต้องการ query ย้อนหลังหลายเดือนได้เร็ว
+
+## การใช้ทั้งสองร่วมกัน
+
+หลายองค์กรใช้ทั้งสองระบบ:
+
+```text
+Logs → Kafka → Flink
+        ├── ClickHouse → Dashboard, metrics, long-term analytics
+        └── Elasticsearch → Full-text search, incident investigation, SIEM
+```
+
+แนวทางนี้ให้ทั้งความเร็วในการวิเคราะห์และความยืดหยุ่นในการค้นหา โดยแลกกับความซับซ้อนในการดูแลสองระบบ[2][7]
+
+## ข้อควรระวัง
+
+- **อย่าเปรียบเทียบด้วย benchmark ทั่วไป** ให้ทดสอบกับ schema และ query จริงขององค์กร
+- **อย่าประเมินต้นทุนจากราคา storage อย่างเดียว** ต้องรวม compute, การทำงานของทีม และค่า license
+- **อย่าลืม index lifecycle** ทั้งสองระบบต้องมี retention และ rollover ที่ชัดเจน
+- **อย่าใช้ ClickHouse แทน search engine** สำหรับประสบการณ์ค้นหาที่ต้องจัดอันดับ
+- **อย่าใช้ Elasticsearch เก็บ log ทั้งหมดโดยไม่กรอง** หากปริมาณสูงและต้นทุนเป็นข้อจำกัด
+- **ควรวัดประสิทธิภาพก่อน migration** เพราะการย้ายระบบมีต้นทุนแฝงสูง
+
+## สรุปการตัดสินใจ
+
+| สถานการณ์ | ตัวเลือกที่เหมาะ |
+|---|---|
+| ทีมเล็ก ต้องการ Kibana และ full-text search | Elasticsearch |
+| Log ปริมาณมหาศาล เน้น dashboard และ aggregation | ClickHouse |
+| ต้องการ SIEM และ security analytics | Elasticsearch |
+| ต้องการเก็บ log หลายปีด้วยต้นทุนต่ำ | ClickHouse + object storage |
+| ต้องการทั้ง search และ analytics | ใช้ทั้งสองร่วมกัน |
+| ข้อมูลยังไม่นิ่ง schema เปลี่ยนบ่อย | Elasticsearch |
+
+หากองค์กรมีปริมาณ log ไม่ถึงหลัก terabytes ต่อเดือนและการค้นหาแบบข้อความเป็นสิ่งสำคัญ Elasticsearch มักเริ่มต้นง่ายกว่า แต่เมื่อปริมาณโตจนต้นทุนและความเร็วของ aggregation เป็นปัญหาหลัก ClickHouse มักให้ผลตอบแทนที่ดีกว่าอย่างชัดเจน[2][3]
+
+การอ้างอิง:
+[1] Loki vs Elasticsearch vs ClickHouse for Logs in 2026 https://greptime.com/tech-content/2026-12-17-loki-vs-elasticsearch-vs-clickhouse-logs
+[2] ClickHouse vs Elasticsearch for Logs: Which One, and When to Use Both https://elasticsearch.expert/clickhouse-vs-elasticsearch-for-logs
+[3] ClickHouse vs Elasticsearch for Logs (2026) | LogPulse https://logpulse.io/guides/clickhouse-vs-elasticsearch-logs
+[4] ClickHouse vs Elasticsearch for Log Analytics https://chat2db.ai/resources/blog/clickhouse-vs-elasticsearch
+[5] clickhouse.com https://clickhouse.com/blog/202605-newsletter.md
+[6] ClickHouse vs Elasticsearch: Choosing the Right Engine https://bigdataboutique.com/blog/clickhouse-vs-elasticsearch
+[7] ClickHouse vs Elasticsearch: What Changes When You Move Logs and Analytics https://hardcutover.com/clickhouse-vs-elasticsearch
+[8] ClickHouse vs Elasticsearch for logs and analytics: which one to run https://www.osstend.com/compare/clickhouse-vs-elasticsearch
+[9] ClickHouse vs Elasticsearch: Logs, Search, and Analytics Compared https://www.dbpro.app/blog/clickhouse-vs-elasticsearch
+[10] Do you still need Elasticsearch for log analytics? ClickHouse says no. https://clickhouse.com/blog/elasticsearch-log-analytics-clickhouse
+[11] Beyond sampling: managing petabyte-scale logs without losing data https://clickhouse.com/resources/engineering/managing-petabyte-scale-logs-without-sampling
+[12] ClickHouse vs Elasticsearch 2026: Log Analytics and Search Comparison | Tasrie IT Services https://tasrieit.com/blog/clickhouse-vs-elasticsearch-2026
+[13] ClickHouse vs Elasticsearch: 6.67 TB Break-even - 16IDC https://www.16idc.com/en-us/article-detail/clickhouse-vs-elasticsearch-pricing.html
+[14] ClickHouse vs Elasticsearch for Log Storage: Cost, Speed, and ... https://getlogflow.com/blog/clickhouse-vs-elasticsearch-logs
+[15] Why Front migrated from Elasticsearch to ClickHouse for “pixel-perfect” analytics at scale https://clickhouse.com/fr/blog/front-elasticsearch-clickhouse

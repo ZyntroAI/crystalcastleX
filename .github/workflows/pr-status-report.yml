@@ -1,0 +1,130 @@
+name: Generate PR Status Report
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+  schedule:
+    # รันทุก 6 ชั่วโมง (UTC) เพื่ออัปเดตสถานะ PR แบบต่อเนื่อง
+    - cron: "0 */6 * * *"
+
+concurrency:
+  group: pr-status-report-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  generate-pr-status:
+    name: Generate PR Status Report
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup GitHub CLI
+        uses: cli/setup-gh@v3
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Ensure output directory
+        run: |
+          set -euo pipefail
+          mkdir -p version/CrystalCastle
+
+      - name: Fetch open PRs & check rollups
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh pr list \
+            --state open \
+            --limit 100 \
+            --json number,title,state,author,updatedAt,url,isDraft,statusCheckRollup \
+            > version/CrystalCastle/pr_status.json
+
+      - name: Compute PR & CI failure metrics
+        id: metrics
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import os
+          import pathlib
+
+          src = pathlib.Path("version/CrystalCastle/pr_status.json")
+          prs = json.loads(src.read_text(encoding="utf-8"))
+
+          open_count = len(prs)
+          draft_count = sum(1 for pr in prs if pr.get("isDraft"))
+          failing_prs = []
+
+          for pr in prs:
+              rollup = pr.get("statusCheckRollup") or []
+              failed = False
+              for item in rollup:
+                  conclusion = (item.get("conclusion") or "").upper()
+                  state = (item.get("state") or "").upper()
+                  if conclusion in {"FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"} or state in {"ERROR", "FAILURE"}:
+                      failed = True
+                      break
+              if failed:
+                  failing_prs.append(pr)
+
+          summary_lines = [
+              "# PR Status Report",
+              "",
+              f"- Repository: `{os.environ.get('GITHUB_REPOSITORY', '')}`",
+              f"- Open PRs: **{open_count}** (Drafts: {draft_count})",
+              f"- PRs with failing/errored checks: **{len(failing_prs)}**",
+              "",
+          ]
+
+          if failing_prs:
+              summary_lines.append("## Failing PRs")
+              for pr in failing_prs:
+                  summary_lines.append(f"- #{pr['number']} [{pr['title']}]({pr['url']})")
+              summary_lines.append("")
+
+          pathlib.Path("version/CrystalCastle/README_SUMMARY.md").write_text(
+              "\n".join(summary_lines) + "\n",
+              encoding="utf-8",
+          )
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as f:
+                  f.write(f"open_count={open_count}\n")
+                  f.write(f"fail_count={len(failing_prs)}\n")
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as f:
+                  f.write("\n".join(summary_lines) + "\n")
+          PY
+
+      - name: Upload PR status report artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: crystalcastle-pr-status-report
+          path: |
+            version/CrystalCastle/pr_status.json
+            version/CrystalCastle/README_SUMMARY.md
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Show summary
+        run: |
+          set -euo pipefail
+          cat version/CrystalCastle/README_SUMMARY.md
+          echo "Open PRs: ${{ steps.metrics.outputs.open_count }} | Failing PRs: ${{ steps.metrics.outputs.fail_count }}"

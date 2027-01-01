@@ -1,5 +1,9 @@
 ## [0.1.11](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.10...v0.1.11) (2027-01-01)
 
+## 2027-01-01 — PR #117: Update CONTRIBUTING.md (@zyntromedia)
+- Merge commit: `f546b9c5b29d801218bccfb7e2bed9c9bf05d86a`
+
+
 ## [0.1.10](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.9...v0.1.10) (2027-01-01)
 
 ## [0.1.9](https://github.com/ZyntroAI/crystalcastleX/compare/v0.1.8...v0.1.9) (2027-01-01)

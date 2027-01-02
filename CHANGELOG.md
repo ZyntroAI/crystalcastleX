@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #152: Add GitHub Actions workflow for MkDocs deployment (@zyntromedia)
+- Merge commit: `2b305232442bc73cde9e755377093e02a3282a39`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

@@ -150,3 +150,5 @@ jobs:
             echo "::error::One or more security checks failed."
             exit 1
           fi
+      - name: Check .trivyignore expiration dates
+        run: python3 scripts/check-trivyignore-expiry.py --file .trivyignore --warn-days 14

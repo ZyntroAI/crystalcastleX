@@ -16,8 +16,8 @@ export function FormDatePicker<TFieldValues extends FieldValues = FieldValues>({
   const errorMessage = errors[name]?.message as string | undefined;
 
   return (
-    <div style={{ marginBottom: '1rem' }}>
-      {label && <label style={{ display: 'block', fontWeight: 600, marginBottom: '0.25rem' }}>{label}</label>}
+    <div className="mb-4">
+      {label && <label className="block font-semibold mb-1">{label}</label>}
       <Controller
         name={name}
         control={control}
@@ -25,10 +25,11 @@ export function FormDatePicker<TFieldValues extends FieldValues = FieldValues>({
           <DatePicker
             selected={field.value}
             onChange={(date) => field.onChange(date)}
+            className="w-full px-2 py-2 rounded border border-gray-300"
           />
         )}
       />
-      {errorMessage && <span style={{ color: 'red', fontSize: '0.85rem', display: 'block' }}>{errorMessage}</span>}
+      {errorMessage && <span className="block mt-1 text-red-500 text-sm">{errorMessage}</span>}
     </div>
   );
 }

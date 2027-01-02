@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #142: Create playwright-smoke.yml (@zyntromedia)
+- Merge commit: `b1a77d5633cadd8c6ec6970bdd157e5a0388e57c`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

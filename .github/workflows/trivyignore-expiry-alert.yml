@@ -269,3 +269,37 @@ Step (Create or update GitHub Issue)
 2. ข้อควรเช็ก
  * การรันแบบ scheduled: เมื่อรันตาม cron inputs.max_report_chars จะเป็นค่าว่าง จึงตกลง fallback 4000 ของ step (และ 4000 ของ helper) โดยอัตโนมัติ
  * เพดาน GitHub Issue: หากทดสอบกรอกค่าสูงมาก (เช่น 100000) ควรเผื่อพื้นที่ส่วนหัว/ท้ายของ issue body ไม่ให้ชนลิมิต 65,536 ตัวอักษรของ GitHub
+
+      - name: Run expiry check (capture output)
+        id: expiry
+        run: |
+          set +e
+          RAW_WARN_DAYS="${{ inputs.warn_days }}"
+          if [[ "$RAW_WARN_DAYS" =~ ^[0-9]+$ ]] && [ "$RAW_WARN_DAYS" -ge 1 ] && [ "$RAW_WARN_DAYS" -le 365 ]; then
+            WARN_DAYS="$RAW_WARN_DAYS"
+          else
+            if [ -n "$RAW_WARN_DAYS" ]; then
+              echo "::warning::Invalid warn_days='${RAW_WARN_DAYS}'; falling back to 14."
+            fi
+            WARN_DAYS="14"
+          fi
+
+          OUTPUT="$(python3 scripts/check-trivyignore-expiry.py --file .trivyignore --warn-days "${WARN_DAYS}" 2>&1)"
+          EXIT_CODE=$?
+          set -e
+
+          printf '%s\n' "$OUTPUT"
+
+          HAS_ALERTS="false"
+          if [ "$EXIT_CODE" -ne 0 ] || printf '%s\n' "$OUTPUT" | grep -q '^::warning::'; then
+            HAS_ALERTS="true"
+          fi
+
+          {
+            echo "has_alerts=${HAS_ALERTS}"
+            echo "exit_code=${EXIT_CODE}"
+            echo "report<<EOF"
+            printf '%s\n' "$OUTPUT" | head -n 50
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+

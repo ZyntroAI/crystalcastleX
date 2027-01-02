@@ -10,44 +10,67 @@ permissions:
   contents: write
   pull-requests: write
 
+concurrency:
+  group: changelog-pr
+  cancel-in-progress: true
+
 jobs:
   changelog:
-    name: Generate Changelog
+    name: Generate Changelog PR
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Generate Changelog
-        id: changelog
-        uses: TriPSs/conventional-changelog-action@v5
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-          preset: 'conventionalcommits'
-          output-file: 'CHANGELOG.md'
-          release-count: 0 # Keep full history in the file
-          skip-on-empty: 'false'
-          skip-git-push: 'true' # Don't push directly, create a PR instead
-          git-author-name: 'github-actions[bot]'
-          git-author-email: 'github-actions[bot]@users.noreply.github.com'
+          node-version: "22"
+
+      - name: Generate CHANGELOG.md (tag-free)
+        id: changelog
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # ดึงประวัติ commit เฉพาะตั้งแต่ tag ล่าสุด (ถ้ามี) เพื่อไม่ชน tag เดิม
+          LATEST_TAG="$(git describe --tags --abbrev=0 2>/dev/null || true)"
+          RANGE="${LATEST_TAG:+${LATEST_TAG}..HEAD}"
+          RANGE="${RANGE:-HEAD}"
+
+          # สร้าง changelog แบบไม่สร้าง/แก้ git tag
+          npx --yes conventional-changelog-cli \
+            -p angular \
+            -r 0 \
+            -k "${RANGE}" \
+            -o CHANGELOG.md
+
+          # สร้างสรุปสั้นสำหรับ PR body โดยไม่พึ่ง output ของ action เดิม
+          {
+            echo "### Recent Commits (${RANGE})"
+            git log --no-merges --pretty=format:"- %h %s" "${RANGE}" | head -n 30
+          } > /tmp/changelog_summary.md
+
+          if git diff --quiet -- CHANGELOG.md; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Create Pull Request
-        if: steps.changelog.outputs.skipped == 'false'
+        if: steps.changelog.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@v6
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          commit-message: 'chore(release): update changelog [skip ci]'
-          branch: 'chore/update-changelog'
+          commit-message: "chore(release): update changelog [skip ci]"
+          branch: "chore/update-changelog"
           delete-branch: true
-          title: 'chore(release): update changelog'
-          body: |
-            Automated changelog update based on conventional commits.
-
-            ### Changelog
-            ${{ steps.changelog.outputs.clean_changelog }}
+          title: "chore(release): update changelog"
+          body-path: /tmp/changelog_summary.md
           labels: |
             automated-pr
             changelog

@@ -1,197 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Playables SDK -->
-<script>// Playables SDK v1.0.0
-// Game lifecycle bridge: rAF-based game-ready detection + event communication
-(function() {
-  'use strict';
-
-  // Idempotency: skip if already initialized (e.g., server-side injection
-  // followed by client-side inject-javascript via the Bloks webview component).
-  if (window.playablesSDK) return;
-
-  var HANDLER_NAME = 'playablesGameEventHandler';
-  var ANDROID_BRIDGE_NAME = '_MetaPlayablesBridge';
-  var RAF_FRAME_THRESHOLD = 3;
-
-  var gameReadySent = false;
-  var firstInteractionSent = false;
-  var errorSent = false;
-  var frameCount = 0;
-  var originalRAF = window.requestAnimationFrame;
-
-  // --- Transport Layer ---
-
-  function hasIOSBridge() {
-    return !!(window.webkit &&
-              window.webkit.messageHandlers &&
-              window.webkit.messageHandlers[HANDLER_NAME]);
-  }
-
-  function hasAndroidBridge() {
-    return !!(window[ANDROID_BRIDGE_NAME] &&
-              typeof window[ANDROID_BRIDGE_NAME].postEvent === 'function');
-  }
-
-  function isInIframe() {
-    return !!(window.parent && window.parent !== window);
-  }
-
-  function sendEvent(eventName, payload) {
-    var message = {
-      type: eventName,
-      payload: payload || {},
-      timestamp: Date.now()
-    };
-
-    if (hasIOSBridge()) {
-      try {
-        window.webkit.messageHandlers[HANDLER_NAME].postMessage(message);
-      } catch (e) { /* ignore */ }
-      return;
-    }
-
-    if (hasAndroidBridge()) {
-    try {
-      var p = payload || {};
-      p.__secureToken = window.__fbAndroidBridgeAuthToken || '';
-      p.timestamp = message.timestamp;
-      window[ANDROID_BRIDGE_NAME].postEvent(
-        eventName,
-        JSON.stringify(p)
-      );
-    } catch (e) { /* ignore */ }
-    return;
-  }
-
-    if (isInIframe()) {
-      try {
-        window.parent.postMessage(message, '*');
-      } catch (e) { /* ignore */ }
-      return;
-    }
-  }
-
-  // --- rAF Game-Ready Detection ---
-
-  function onFrame() {
-    if (gameReadySent) return;
-
-    frameCount++;
-    if (frameCount >= RAF_FRAME_THRESHOLD) {
-      gameReadySent = true;
-      sendEvent('game_ready', {
-        frame_count: frameCount,
-        detected_at: Date.now()
-      });
-      return;
-    }
-
-    originalRAF.call(window, onFrame);
-  }
-
-  if (originalRAF) {
-    window.requestAnimationFrame = function(callback) {
-      if (!gameReadySent) {
-        return originalRAF.call(window, function(timestamp) {
-          frameCount++;
-          if (frameCount >= RAF_FRAME_THRESHOLD && !gameReadySent) {
-            gameReadySent = true;
-            sendEvent('game_ready', {
-              frame_count: frameCount,
-              detected_at: Date.now()
-            });
-          }
-          callback(timestamp);
-        });
-      }
-      return originalRAF.call(window, callback);
-    };
-  }
-
-  // --- First User Interaction Detection ---
-
-  function setupFirstInteractionDetection() {
-    var events = ['touchstart', 'mousedown', 'keydown'];
-
-    function onFirstInteraction() {
-      if (firstInteractionSent) return;
-      firstInteractionSent = true;
-      sendEvent('user_interaction_start', null);
-
-      for (var i = 0; i < events.length; i++) {
-        document.removeEventListener(events[i], onFirstInteraction, true);
-      }
-    }
-
-    for (var i = 0; i < events.length; i++) {
-      document.addEventListener(events[i], onFirstInteraction, true);
-    }
-  }
-
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', setupFirstInteractionDetection);
-  } else {
-    setupFirstInteractionDetection();
-  }
-
-  // --- Auto Error Capture ---
-
-  window.addEventListener('error', function(event) {
-    if (errorSent) return;
-    errorSent = true;
-    sendEvent('error', {
-      message: event.message || 'Unknown error',
-      source: event.filename || '',
-      lineno: event.lineno || 0,
-      colno: event.colno || 0,
-      auto_captured: true
-    });
-  });
-
-  window.addEventListener('unhandledrejection', function(event) {
-    if (errorSent) return;
-    errorSent = true;
-    var reason = event.reason;
-    sendEvent('error', {
-      message: (reason instanceof Error) ? reason.message : String(reason),
-      type: 'unhandled_promise_rejection',
-      auto_captured: true
-    });
-  });
-
-  // --- Public API ---
-
-  window.playablesSDK = {
-    complete: function(score) {
-      sendEvent('game_ended', {
-        score: score,
-        completed: true
-      });
-    },
-
-    error: function(message) {
-      if (errorSent) return;
-      errorSent = true;
-      sendEvent('error', {
-        message: message || 'Unknown error',
-        auto_captured: false
-      });
-    },
-
-    sendEvent: function(eventName, payload) {
-      if (!eventName || typeof eventName !== 'string') return;
-      sendEvent(eventName, payload);
-    }
-  };
-
-  // Kick off rAF detection in case no game code calls rAF immediately
-  if (originalRAF) {
-    originalRAF.call(window, onFrame);
-  }
-})();</script>
-<script>window.Intl=window.Intl||{};Intl.t=function(s){return(Intl._locale&&Intl._locale[s])||s;};</script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>CrystalCastle Viral Content System – 30-Day Learning Checklist</title>
@@ -233,12 +42,15 @@
           <h1 class="text-2xl md:text-3xl font-bold tracking-tight">Viral Content System – 30-Day Learning Checklist</h1>
           <p class="text-slate-300 mt-1">Map tools to agents, learn by doing.</p>
         </div>
-        <div class="flex items-center gap-2 no-print">
-          <button onclick="window.print()" class="px-4 py-2 bg-white/10 hover:bg-white/20 backdrop-blur rounded-lg text-sm font-medium transition border border-white/10 flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2 no-print">
+          <div class="px-3 py-2 bg-white/10 rounded-lg text-xs font-medium border border-white/10 mono">
+            Progress: <span id="progressText">0/8</span> (<span id="progressPct">0%</span>)
+          </div>
+          <button type="button" onclick="window.print()" class="px-4 py-2 bg-white/10 hover:bg-white/20 backdrop-blur rounded-lg text-sm font-medium transition border border-white/10 flex items-center gap-2">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
             Print
           </button>
-          <button id="resetBtn" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm font-medium transition border border-white/10">Reset</button>
+          <button type="button" id="resetBtn" class="px-3 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm font-medium transition border border-white/10">Reset</button>
         </div>
       </div>
     </div>
@@ -269,19 +81,19 @@
           <tbody class="divide-y divide-slate-100">
             <tr class="hover:bg-slate-50/50">
               <td class="px-5 py-3.5"><span class="inline-flex items-center px-2.5 py-1 rounded-md bg-teal-50 text-teal-700 text-xs font-medium border border-teal-200">Week 1</span></td>
-              <td class="px-4 py-3.5 font-medium text-slate-900">Plan & Setup</td>
+              <td class="px-4 py-3.5 font-medium text-slate-900">Plan &amp; Setup</td>
               <td class="px-4 py-3.5 text-slate-600">Supabase + pgvector, Director Agent architecture, Telegram bot, prompt foundations</td>
               <td class="px-4 py-3.5 text-slate-700">Director bot sends daily brief</td>
             </tr>
             <tr class="hover:bg-slate-50/50">
               <td class="px-5 py-3.5"><span class="inline-flex items-center px-2.5 py-1 rounded-md bg-cyan-50 text-cyan-700 text-xs font-medium border border-cyan-200">Week 2</span></td>
-              <td class="px-4 py-3.5 font-medium text-slate-900">Create & Produce</td>
-              <td class="px-4 py-3.5 text-slate-600">Gemini 2.5 + Veo prompting, HeyGen avatars, ElevenLabs/Play.ht voice, Runway/Luma/Kling, CapCut</td>
+              <td class="px-4 py-3.5 font-medium text-slate-900">Create &amp; Produce</td>
+              <td class="px-4 py-3.5 text-slate-600">Gemini + Veo prompting, HeyGen avatars, ElevenLabs/Play.ht voice, Runway/Luma/Kling, CapCut</td>
               <td class="px-4 py-3.5 text-slate-700">Publish 3–5 VLM videos</td>
             </tr>
             <tr class="hover:bg-slate-50/50">
               <td class="px-5 py-3.5"><span class="inline-flex items-center px-2.5 py-1 rounded-md bg-blue-50 text-blue-700 text-xs font-medium border border-blue-200">Week 3</span></td>
-              <td class="px-4 py-3.5 font-medium text-slate-900">Optimize & Grow</td>
+              <td class="px-4 py-3.5 font-medium text-slate-900">Optimize &amp; Grow</td>
               <td class="px-4 py-3.5 text-slate-600">TrendScout (Groq + Shopee API), TubeBuddy/VidIQ, AnswerThePublic, OpusClip automation</td>
               <td class="px-4 py-3.5 text-slate-700">1 video → 10 nano-clips, CTR +20%</td>
             </tr>
@@ -322,7 +134,7 @@
               </td>
               <td class="px-4 py-4">
                 <div class="flex flex-wrap gap-1.5">
-                  <span class="px-2 py-1 bg-slate-900 text-white text-[11px] rounded-md">Supabase pgml</span>
+                  <span class="px-2 py-1 bg-slate-900 text-white text-[11px] rounded-md">Supabase pgvector</span>
                   <span class="px-2 py-1 bg-slate-900 text-white text-[11px] rounded-md">Telegram</span>
                 </div>
               </td>
@@ -343,7 +155,7 @@
                   <span class="px-2 py-1 bg-violet-600 text-white text-[11px] rounded-md">AnswerThePublic</span>
                 </div>
               </td>
-              <td class="px-4 py-4 text-slate-700">Scrape top 10 trends, rank by velocity & relevance</td>
+              <td class="px-4 py-4 text-slate-700">Scrape top 10 trends, rank by velocity &amp; relevance</td>
               <td class="px-4 py-4"><span class="mono text-xs text-teal-700 bg-teal-50 px-2 py-1 rounded border border-teal-200">3 trends &lt;24h old/day</span></td>
             </tr>
             <tr>
@@ -387,7 +199,7 @@
 
     <div class="grid lg:grid-cols-12 gap-6">
       <!-- Left column -->
-      <div class="lg:col-span-5 space-y-6">
+      <div class="lg:col-span-6 space-y-6">
         <section class="bg-white rounded-2xl shadow-sm border border-slate-200 print-shadow-none page-break">
           <div class="px-5 py-4 border-b border-slate-100">
             <h2 class="font-semibold text-slate-900 flex items-center gap-2">
@@ -416,4 +228,128 @@
                 <p class="text-xs text-slate-600 mt-0.5">Rewrite 2 hooks + 1 full script in Gemini</p>
               </div>
             </label>
-            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hove
+            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+              <input type="checkbox" data-id="d3" class="mt-0.5 w-4 h-4 rounded">
+              <div class="flex-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-medium text-slate-900">15 min – Generate &amp; assemble</span>
+                  <span class="text-xs text-slate-500 mono">Playwright</span>
+                </div>
+                <p class="text-xs text-slate-600 mt-0.5">Render voice/avatar/b-roll + verify QA gate</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+              <input type="checkbox" data-id="d4" class="mt-0.5 w-4 h-4 rounded">
+              <div class="flex-1">
+                <div class="flex items-center justify-between">
+                  <span class="font-medium text-slate-900">10 min – Clip &amp; log metrics</span>
+                  <span class="text-xs text-slate-500 mono">Nano</span>
+                </div>
+                <p class="text-xs text-slate-600 mt-0.5">Export shorts, log cost &amp; CTR in Supabase</p>
+              </div>
+            </label>
+          </div>
+        </section>
+      </div>
+
+      <!-- Right column -->
+      <div class="lg:col-span-6 space-y-6">
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 print-shadow-none page-break">
+          <div class="px-5 py-4 border-b border-slate-100">
+            <h2 class="font-semibold text-slate-900 flex items-center gap-2">
+              <span class="w-6 h-6 rounded bg-cyan-600 text-white flex items-center justify-center text-xs font-bold">4</span>
+              Milestone Checkpoints
+            </h2>
+          </div>
+          <div class="p-5 space-y-3">
+            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+              <input type="checkbox" data-id="m1" class="mt-0.5 w-4 h-4 rounded">
+              <div class="flex-1">
+                <div class="font-medium text-slate-900">W1 Gate: Supabase + Telegram brief</div>
+                <p class="text-xs text-slate-600 mt-0.5">Schema applied, pgvector index active, daily brief verified</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+              <input type="checkbox" data-id="m2" class="mt-0.5 w-4 h-4 rounded">
+              <div class="flex-1">
+                <div class="font-medium text-slate-900">W2 Gate: 3–5 VLM videos published</div>
+                <p class="text-xs text-slate-600 mt-0.5">Consistent voice/avatar + deterministic asset manifest</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+              <input type="checkbox" data-id="m3" class="mt-0.5 w-4 h-4 rounded">
+              <div class="flex-1">
+                <div class="font-medium text-slate-900">W3 Gate: Nano-clip funnel &amp; CTR lift</div>
+                <p class="text-xs text-slate-600 mt-0.5">Automated short export + A/B hook retention tracking</p>
+              </div>
+            </label>
+            <label class="flex items-start gap-3 p-3 rounded-xl hover:bg-slate-50 cursor-pointer border border-transparent hover:border-slate-200 transition">
+              <input type="checkbox" data-id="m4" class="mt-0.5 w-4 h-4 rounded">
+              <div class="flex-1">
+                <div class="font-medium text-slate-900">W4 Gate: ≤$0.50/video automated run</div>
+                <p class="text-xs text-slate-600 mt-0.5">Cost alerts, dead-letter retry, and scheduled daily output</p>
+              </div>
+            </label>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'ccx_30d_checklist_v1';
+      const boxes = Array.from(document.querySelectorAll('input[type="checkbox"][data-id]'));
+      const progressText = document.getElementById('progressText');
+      const progressPct = document.getElementById('progressPct');
+      const resetBtn = document.getElementById('resetBtn');
+
+      function loadState() {
+        try {
+          return JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
+        } catch {
+          return {};
+        }
+      }
+
+      function saveState(state) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch {
+          // ignore storage quota errors
+        }
+      }
+
+      function updateProgress() {
+        const total = boxes.length;
+        const done = boxes.filter((b) => b.checked).length;
+        const pct = total ? Math.round((done / total) * 100) : 0;
+        if (progressText) progressText.textContent = `${done}/${total}`;
+        if (progressPct) progressPct.textContent = `${pct}%`;
+      }
+
+      const state = loadState();
+      boxes.forEach((box) => {
+        const id = box.dataset.id;
+        box.checked = Boolean(state[id]);
+        box.addEventListener('change', () => {
+          state[id] = box.checked;
+          saveState(state);
+          updateProgress();
+        });
+      });
+
+      resetBtn?.addEventListener('click', () => {
+        boxes.forEach((box) => {
+          box.checked = false;
+          delete state[box.dataset.id];
+        });
+        saveState(state);
+        updateProgress();
+      });
+
+      updateProgress();
+    })();
+  </script>
+</body>
+</html>

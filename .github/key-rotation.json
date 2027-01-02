@@ -1,34 +1,78 @@
 {
-  "schema_version": 1,
-  "repository": "ZyntroAI/crystalcastleX",
-  "timezone": "Asia/Bangkok",
-  "keys": {
-    "DevKey": {
-      "env_var": "DEV_AI_KEY",
-      "environment": "development",
-      "status": "configured",
-      "last_rotated": "2027-01-02",
-      "rotation_interval_days": 90,
-      "owner": "zyntromedia",
-      "notes": "Local and CI dev testing"
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ZyntroAI/crystalcastleX/.github/key-rotation.schema.json",
+  "title": "AI Key Rotation Metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "repository", "timezone", "keys"],
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1
     },
-    "FallbackKey": {
-      "env_var": "FALLBACK_AI_KEY",
-      "environment": "staging",
-      "status": "configured",
-      "last_rotated": "2027-01-02",
-      "rotation_interval_days": 90,
-      "owner": "zyntromedia",
-      "notes": "Secondary provider failover"
+    "repository": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$"
     },
-    "PrdKey": {
-      "env_var": "PRD_AI_KEY",
-      "environment": "production",
-      "status": "configured",
-      "last_rotated": "2027-01-02",
-      "rotation_interval_days": 30,
-      "owner": "zyntromedia",
-      "notes": "Rotate via GitHub Environment secret or OIDC/Vault"
+    "timezone": {
+      "type": "string",
+      "minLength": 1
+    },
+    "keys": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": false,
+      "required": ["DevKey", "FallbackKey", "PrdKey"],
+      "properties": {
+        "DevKey": { "$ref": "#/$defs/keyEntry" },
+        "FallbackKey": { "$ref": "#/$defs/keyEntry" },
+        "PrdKey": { "$ref": "#/$defs/keyEntry" }
+      }
+    }
+  },
+  "$defs": {
+    "keyEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "env_var",
+        "environment",
+        "status",
+        "last_rotated",
+        "rotation_interval_days",
+        "owner"
+      ],
+      "properties": {
+        "env_var": {
+          "type": "string",
+          "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
+        },
+        "environment": {
+          "type": "string",
+          "enum": ["development", "staging", "production"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["configured", "missing", "untracked", "rotating", "revoked"]
+        },
+        "last_rotated": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "rotation_interval_days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 365
+        },
+        "owner": {
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300
+        }
+      }
     }
   }
 }

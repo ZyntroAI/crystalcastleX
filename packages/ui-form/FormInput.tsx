@@ -19,29 +19,24 @@ export function FormInput<TFieldValues extends FieldValues = FieldValues>({
   const errorMessage = errors[name]?.message as string | undefined;
 
   return (
-    <div style={{ marginBottom: '1rem' }}>
+    <div className="mb-4">
       {label && (
-        <label style={{ display: 'block', fontWeight: 600, marginBottom: '0.25rem' }}>
+        <label className="block font-semibold mb-1">
           {label}
         </label>
       )}
       <input
         {...register(name, { valueAsNumber: type === 'number' })}
         {...rest}
-        style={{
-          width: '100%',
-          padding: '0.5rem',
-          borderRadius: '4px',
-          border: errorMessage ? '1px solid red' : '1px solid #ccc',
-        }}
+        className={`w-full px-2 py-2 rounded border ${errorMessage ? 'border-red-500' : 'border-gray-300'}`}
       />
       {helperText && !errorMessage && (
-        <small style={{ color: '#666', display: 'block', marginTop: '0.25rem' }}>
+        <small className="block mt-1 text-gray-600">
           {helperText}
         </small>
       )}
       {errorMessage && (
-        <span style={{ color: 'red', fontSize: '0.85rem', display: 'block' }}>
+        <span className="block mt-1 text-red-500 text-sm">
           {errorMessage}
         </span>
       )}

@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #153: Potential fix for code scanning alert no. 1937: Information exposure through an exception (@zyntromedia)
+- Merge commit: `6955ac237c028705488beb7b0fb1781e0da42ad1`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

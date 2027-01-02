@@ -45,7 +45,9 @@ jobs:
           title: 'chore(release): update changelog'
           body: |
             Automated changelog update based on conventional commits.
-            
+
             ### Changelog
             ${{ steps.changelog.outputs.clean_changelog }}
-          labels: 'automated-pr, changelog'
+          labels: |
+            automated-pr
+            changelog

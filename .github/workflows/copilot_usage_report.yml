@@ -69,3 +69,49 @@ jobs:
           name: copilot-usage-report-${{ github.run_id }}
           path: ${{ steps.report.outputs.out_dir }}/
           retention-days: 30
+                - name: Append phase summary to job summary
+        env:
+          ORG_NAME: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          LOOKBACK_DAYS: ${{ inputs.days || '28' }}
+          REPORT_DIR: ${{ steps.report.outputs.out_dir }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import pandas as pd
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not summary_path:
+              raise SystemExit(0)
+
+          report_dir = Path(os.environ["REPORT_DIR"])
+          org = os.environ["ORG_NAME"]
+          days = os.environ["LOOKBACK_DAYS"]
+          phase_csv = report_dir / "copilot_usage_phase.csv"
+
+          lines = [
+              f"### Copilot Usage Summary — `{org}` (last {days} days)",
+              "",
+          ]
+
+          if not phase_csv.exists():
+              lines.append("_No `copilot_usage_phase.csv` report found._")
+          else:
+              df_phase = pd.read_csv(phase_csv)
+              if df_phase.empty:
+                  lines.append("_No AI adoption phase rows returned._")
+              else:
+                  headers = [str(c) for c in df_phase.columns]
+                  lines.append("| " + " | ".join(headers) + " |")
+                  lines.append("| " + " | ".join("---" for _ in headers) + " |")
+                  for row in df_phase.itertuples(index=False):
+                      cells = [
+                          str(val).replace("|", "\\|").replace("\n", " ")
+                          for val in row
+                      ]
+                      lines.append("| " + " | ".join(cells) + " |")
+
+          with open(summary_path, "a", encoding="utf-8") as fh:
+              fh.write("\n".join(lines) + "\n")
+          PY
+

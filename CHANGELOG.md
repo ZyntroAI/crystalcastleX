@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #141: Create validate-key-rotation.yml (@zyntromedia)
+- Merge commit: `bfd92caf5a905c45c6e3c59897400a5d91636e3b`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

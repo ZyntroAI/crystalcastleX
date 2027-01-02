@@ -1,0 +1,152 @@
+name: Security Gate (Codacy + Trivy + CodeQL)
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  schedule:
+    - cron: "32 8 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-gate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  codacy:
+    name: Codacy SAST (SARIF)
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.fork != true
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Codacy Analysis CLI
+        id: codacy
+        continue-on-error: true
+        uses: codacy/codacy-analysis-cli-action@d840f886c4bd4edc059706d09c6a1586111c540b
+        with:
+          project-token: ${{ secrets.CODACY_PROJECT_TOKEN }}
+          verbose: true
+          output: codacy.sarif
+          format: sarif
+          gh-code-scanning-compat: true
+          max-allowed-issues: 2147483647
+
+      - name: Verify SARIF
+        id: verify
+        run: |
+          if [ -s "codacy.sarif" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Codacy SARIF
+        if: steps.verify.outputs.ready == 'true'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: codacy.sarif
+          category: codacy
+          wait-for-processing: true
+
+      - name: Fail if Codacy CLI errored
+        if: steps.codacy.outcome == 'failure'
+        run: exit 1
+
+  trivy:
+    name: Trivy FS & Secrets (SARIF)
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.fork != true
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy SARIF scan (report)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          format: sarif
+          output: trivy.sarif
+          severity: CRITICAL,HIGH
+          exit-code: "0"
+          skip-dirs: node_modules,.venv,.git
+
+      - name: Upload Trivy SARIF
+        if: hashFiles('trivy.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-fs
+          wait-for-processing: true
+
+      - name: Enforce Trivy gate
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          exit-code: "1"
+          skip-dirs: node_modules,.venv,.git
+
+  codeql:
+    name: CodeQL Analysis
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.fork != true
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["javascript-typescript", "python"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  security-gate:
+    name: Security Gate Summary
+    runs-on: ubuntu-latest
+    if: always() && github.event.pull_request.head.repo.fork != true
+    needs: [codacy, trivy, codeql]
+    steps:
+      - name: Evaluate results
+        run: |
+          echo "Codacy: ${{ needs.codacy.result }}"
+          echo "Trivy:  ${{ needs.trivy.result }}"
+          echo "CodeQL: ${{ needs.codeql.result }}"
+
+          if [ "${{ needs.codacy.result }}" != "success" ] || \
+             [ "${{ needs.trivy.result }}" != "success" ] || \
+             [ "${{ needs.codeql.result }}" != "success" ]; then
+            echo "::error::One or more security checks failed."
+            exit 1
+          fi

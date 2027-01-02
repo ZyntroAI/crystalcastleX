@@ -388,3 +388,9 @@
 - Status: opened
 - Updated: 2027-01-02 13:25:34 UTC
 
+## PR #152
+- Title: Add GitHub Actions workflow for MkDocs deployment
+- Author: zyntromedia
+- Status: synchronize
+- Updated: 2027-01-02 13:27:21 UTC
+

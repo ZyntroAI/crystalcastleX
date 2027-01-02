@@ -1,0 +1,202 @@
+Check cache storage usage across all repos
+
+Use the organization cache usage endpoint. It returns the total active cache size and count across every repository in the organization.[1]
+
+## Organization Total
+
+```bash
+gh api /orgs/ORG/actions/cache/usage
+```
+
+Response:
+
+```json
+{
+  "total_active_caches_count": 42,
+  "total_active_caches_size_in_bytes": 123456789
+}
+```
+
+Format it as GiB:
+
+```bash
+gh api /orgs/ORG/actions/cache/usage \
+  --jq '"\(.total_active_caches_count) caches, \(.total_active_caches_size_in_bytes / 1073741824 * 100 | round / 100) GiB"'
+```
+
+## Per-Repository Breakdown
+
+```bash
+gh api --paginate /orgs/ORG/actions/cache/usage-by-repository
+```
+
+Response:
+
+```json
+{
+  "total_count": 2,
+  "repository_cache_usages": [
+    {
+      "full_name": "octo-org/Hello-World",
+      "active_caches_size_in_bytes": 2322142,
+      "active_caches_count": 3
+    }
+  ]
+}
+```
+
+List repositories by size:
+
+```bash
+gh api --paginate /orgs/ORG/actions/cache/usage-by-repository \
+  --jq '.repository_cache_usages[] | [.active_caches_size_in_bytes, .full_name, .active_caches_count] | @tsv' |
+sort -rn |
+awk -F'\t' '{ printf "%8.2f GiB  %-50s %s caches\n", $1/1073741824, $2, $3 }'
+```
+
+## Top Cache Consumers
+
+```bash
+gh api --paginate /orgs/ORG/actions/cache/usage-by-repository \
+  --jq '.repository_cache_usages[] | [.active_caches_size_in_bytes, .full_name] | @tsv' |
+sort -rn |
+head -10 |
+awk -F'\t' '{ printf "%8.2f GiB  %s\n", $1/1073741824, $2 }'
+```
+
+## Repositories Near the 10 GB Limit
+
+```bash
+gh api --paginate /orgs/ORG/actions/cache/usage-by-repository \
+  --jq '.repository_cache_usages[] | select(.active_caches_size_in_bytes > 8589934592) | [.active_caches_size_in_bytes, .full_name] | @tsv' |
+sort -rn |
+awk -F'\t' '{ printf "%8.2f GiB  %s\n", $1/1073741824, $2 }'
+```
+
+`8589934592` bytes is 8 GiB, a useful warning threshold before the 10 GB per-repository cache limit.
+
+## One Repository
+
+```bash
+gh api repos/OWNER/REPO/actions/cache/usage
+```
+
+Response fields:
+
+- `active_caches_size_in_bytes`
+- `active_caches_count`
+
+## Enterprise Total
+
+```bash
+gh api /enterprises/ENTERPRISE/actions/cache/usage
+```
+
+Returns the same `total_active_caches_count` and `total_active_caches_size_in_bytes` fields, aggregated across the enterprise.
+
+## Personal Account
+
+There's no user-level cache usage endpoint. Iterate repositories:
+
+```bash
+gh repo list USER --limit 1000 --json nameWithOwner --jq '.[].nameWithOwner' |
+while read -r repo; do
+  gh api "repos/$repo/actions/cache/usage" \
+    --jq --arg repo "$repo" \
+    '[.active_caches_size_in_bytes, $repo, .active_caches_count] | @tsv'
+done |
+sort -rn |
+awk -F'\t' '{ printf "%8.2f GiB  %-50s %s caches\n", $1/1073741824, $2, $3 }'
+```
+
+## Check Individual Caches
+
+For a repository:
+
+```bash
+gh cache list --repo OWNER/REPO --limit 100 --sort size_in_bytes --order desc
+```
+
+Or via the API:
+
+```bash
+gh api --paginate "repos/OWNER/REPO/actions/caches?per_page=100&sort=size_in_bytes&direction=desc" \
+  --jq '.actions_caches[] | [.size_in_bytes, .key, .ref, .last_accessed_at] | @tsv' |
+head -20 |
+awk -F'\t' '{ printf "%8.2f MB  %-50s %s\n", $1/1048576, $2, $3 }'
+```
+
+## Scheduled Report
+
+```yaml
+name: Cache usage report
+
+on:
+  schedule:
+    - cron: '0 7 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const org = context.repo.owner;
+
+            const { data: total } = await github.rest.actions.getActionsCacheUsageForOrg({ org });
+            const gib = (total.total_active_caches_size_in_bytes / 1073741824).toFixed(2);
+
+            const repos = await github.paginate(
+              github.rest.actions.getActionsCacheUsageByRepoForOrg,
+              { org, per_page: 100 }
+            );
+
+            const top = repos
+              .sort((a, b) => b.active_caches_size_in_bytes - a.active_caches_size_in_bytes)
+              .slice(0, 10);
+
+            const summary = await core.summary
+              .addHeading('Actions cache usage')
+              .addRaw(`${total.total_active_caches_count} caches using ${gib} GiB`)
+              .addTable([
+                [{ data: 'Repository', header: true }, { data: 'Size (GiB)', header: true }, { data: 'Caches', header: true }],
+                ...top.map((repo) => [
+                  repo.full_name,
+                  (repo.active_caches_size_in_bytes / 1073741824).toFixed(2),
+                  String(repo.active_caches_count)
+                ])
+              ]);
+
+            await summary.write();
+```
+
+## Important Limits
+
+- Cache usage counts active entries only; expired or evicted caches are excluded.
+- Each repository has a separate 10 GB cache allowance, not a shared organization pool .
+- Organization and enterprise endpoints aggregate totals but don't change the per-repository limit.
+- Cache storage is billed separately from artifacts and Packages.
+- Deleting a cache frees space immediately, unlike artifact cleanup which can lag.
+
+Use the organization total for a quick health check, and the per-repository breakdown to find the few repositories consuming most of the storage.
+
+การอ้างอิง:
+[1] REST API endpoints for GitHub Actions cache https://docs.github.com/en/rest/actions/cache?apiVersion
+[2] REST API endpoints for GitHub Actions cache - GitHub Enterprise Server 3.9 Docs https://docs.github.com/en/enterprise-server@3.9/rest/actions/cache
+[3] List an Organization’s Repositories with GitHub Actions Cache Usage - GitHub https://www.withone.ai/knowledge/github/conn_mod_def::GJ3YcpM8qpw::60aPiAzQRU6kv4UYkv2dsA
+[4] Get an Organization’s GitHub Actions Cache Usage - GitHub https://www.withone.ai/knowledge/github/conn_mod_def::GJ3YYg8cT4E::MO1KbY5OT26-jLDnklKv1A
+[5] Конечные точки REST API для кэша GitHub Actions - GitHub Enterprise Cloud Docs https://docs.github.com/ru/enterprise-cloud@latest/rest/actions/cache?apiVersion=2022-11-28
+[6] claude-plugins/finops-plugin/skills/github-actions-cache-optimization/SKILL.md at main · laurigates/claude-plugins https://github.com/laurigates/claude-plugins/blob/main/finops-plugin/skills/github-actions-cache-optimization/SKILL.md
+[7] Delete Github Actions Caches... https://docs-internal.github.com/en/rest/actions/cache
+[8] REST API endpoints for GitHub Actions cache - GitHub Enterprise Server 3.21 Docs https://docs.github.com/en/enterprise-server@3.21/rest/actions/cache
+[9] GitHub v3 REST API https://api.apis.guru/v2/specs/github.com/ghes-3.5/1.1.4/openapi.json
+[10] GitHub Actions 缓存的REST API 终结点 https://docs-internal.github.com/zh/enterprise-cloud@latest/rest/actions/cache
+[11] biscuit/packages/github/src/.generated/actions/actions.ts at 441e4f44bfd874a8e2019ab56ddb2a955f3f70dd · ember-workbench/biscuit https://github.com/ember-workbench/biscuit/blob/441e4f4/packages/github/src/.generated/actions/actions.ts
+[12] List Github Actions Caches... https://docs-internal.github.com/en/enterprise-server@3.19/rest/actions/cache
+[13] GitHub Actions Cache - GitHub Enterprise Server 3.6 Docs https://docs.github.com/en/enterprise-server@3.6/rest/actions/cache

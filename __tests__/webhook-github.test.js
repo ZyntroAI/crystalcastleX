@@ -1,29 +1,31 @@
 /**
  * Tests for api/webhook/github.js
  *
- * The handler uses the global fetch to send Telegram notifications.
- * fetch is mocked globally so no real HTTP calls are made.
+ * Global fetch is spied/mocked per test so no real Telegram HTTP calls occur.
  */
 
-import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-// ─── Import handler (no external modules to mock in this file) ────────────────
 const { default: handler } = await import('../api/webhook/github.js');
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-function makeReq({ event = 'push', body = {} } = {}) {
+function makeReq({ method = 'POST', event = 'push', body = {} } = {}) {
   return {
-    method: 'POST',
+    method,
     headers: { 'x-github-event': event },
     body,
   };
 }
 
 function makeRes() {
-  const res = {
+  return {
     _status: null,
     _body: null,
     _ended: false,
+    _headers: {},
+    setHeader(key, value) {
+      this._headers[key.toLowerCase()] = value;
+      return this;
+    },
     status(code) {
       this._status = code;
       return this;
@@ -37,365 +39,251 @@ function makeRes() {
       return this;
     },
   };
-  return res;
 }
 
-function telegramOkFetch() {
-  return vi.fn().mockResolvedValue({
-    ok: true,
-    json: vi.fn().mockResolvedValue({ ok: true }),
-  });
+function mockTelegramFetch({ ok = true, payload = { ok: true }, rejectError = null } = {}) {
+  const spy = vi.spyOn(globalThis, 'fetch');
+  if (rejectError) {
+    spy.mockRejectedValueOnce(rejectError);
+  } else {
+    spy.mockResolvedValueOnce({
+      ok,
+      json: vi.fn().mockResolvedValue(payload),
+    });
+  }
+  return spy;
 }
 
-// ─── Tests ────────────────────────────────────────────────────────────────────
+function getTelegramCall(fetchSpy, index = 0) {
+  const call = fetchSpy.mock.calls[index];
+  expect(call).toBeDefined();
+  const [url, options] = call;
+  const parsedBody = JSON.parse(options.body);
+  return { url, options, parsedBody };
+}
 
-describe('webhook/github handler – method guard', () => {
-  it('returns 405 for GET requests', async () => {
-    const req = { method: 'GET', headers: { 'x-github-event': 'push' }, body: {} };
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._status).toBe(405);
-    expect(res._ended).toBe(true);
-  });
-
-  it('returns 405 for PUT requests', async () => {
-    const req = { method: 'PUT', headers: { 'x-github-event': 'push' }, body: {} };
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._status).toBe(405);
-  });
-});
-
-describe('webhook/github handler – event filtering', () => {
-  it('returns 200 silently for unimportant events (push)', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({ event: 'push' });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._status).toBe(200);
-    expect(res._ended).toBe(true);
-    // fetch should NOT be called for Telegram (unimportant event)
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('returns 200 silently for pull_request events', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({ event: 'pull_request' });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('returns 200 silently for issues events', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({ event: 'issues' });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe('webhook/github handler – secret_scanning_alert event', () => {
+describe('webhook/github handler', () => {
   beforeEach(() => {
-    global.fetch = telegramOkFetch();
-    process.env.TELEGRAM_BOT = 'bot-token-123';
-    process.env.TELEGRAM_CHAT_ID = 'chat-456';
+    vi.stubEnv('TELEGRAM_BOT', 'bot-token-123');
+    vi.stubEnv('TELEGRAM_CHAT_ID', 'chat-456');
   });
 
   afterEach(() => {
-    delete process.env.TELEGRAM_BOT;
-    delete process.env.TELEGRAM_CHAT_ID;
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
-  it('sends Telegram message and returns { ok: true }', async () => {
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'github_personal_access_token' }, repository: { full_name: 'user/repo' } },
+  describe('method guard', () => {
+    it.each(['GET', 'PUT', 'DELETE'])('returns 405 for %s requests', async (method) => {
+      const fetchSpy = mockTelegramFetch();
+      const res = makeRes();
+
+      await handler(makeReq({ method, event: 'push' }), res);
+
+      expect(res._status).toBe(405);
+      expect(res._ended).toBe(true);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._status).toBe(200);
-    expect(res._body).toEqual({ ok: true });
   });
 
-  it('sends Telegram message to the correct bot URL', async () => {
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'aws_access_key_id' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.stringContaining('api.telegram.org/botbot-token-123/sendMessage'),
-      expect.any(Object)
+  describe('event filtering', () => {
+    it.each(['push', 'pull_request', 'issues'])(
+      'returns 200 silently for %s events without calling Telegram',
+      async (event) => {
+        const fetchSpy = mockTelegramFetch();
+        const res = makeRes();
+
+        await handler(makeReq({ event }), res);
+
+        expect(res._status).toBe(200);
+        expect(res._ended).toBe(true);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      }
     );
   });
 
-  it('sends Telegram message with the chat_id from env', async () => {
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'aws_access_key_id' } },
+  describe('secret_scanning_alert', () => {
+    it('sends formatted Telegram alert with repo and secret type', async () => {
+      const fetchSpy = mockTelegramFetch();
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'secret_scanning_alert',
+          body: {
+            alert: { secret_type: 'github_personal_access_token' },
+            repository: { full_name: 'ZyntroAI/crystalcastleX' },
+          },
+        }),
+        res
+      );
+
+      expect(res._status).toBe(200);
+      expect(res._body).toEqual({ ok: true });
+
+      const { url, options, parsedBody } = getTelegramCall(fetchSpy);
+      expect(url).toContain('api.telegram.org/botbot-token-123/sendMessage');
+      expect(options.method).toBe('POST');
+      expect(options.headers['Content-Type']).toBe('application/json');
+      expect(parsedBody.chat_id).toBe('chat-456');
+      expect(parsedBody.parse_mode).toBe('HTML');
+      expect(parsedBody.text).toContain('Crystal Castle Alert');
+      expect(parsedBody.text).toContain('github_personal_access_token');
+      expect(parsedBody.text).toContain('ZyntroAI/crystalcastleX');
     });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.chat_id).toBe('chat-456');
-  });
 
-  it('includes the secret_type in the Telegram message text', async () => {
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'github_token' } },
+    it('falls back to crystalcastle when repository is missing', async () => {
+      const fetchSpy = mockTelegramFetch();
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'secret_scanning_alert',
+          body: { alert: { secret_type: 'token' } },
+        }),
+        res
+      );
+
+      const { parsedBody } = getTelegramCall(fetchSpy);
+      expect(parsedBody.text).toContain('crystalcastle');
     });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.text).toContain('github_token');
   });
 
-  it('includes the repo name in the Telegram message', async () => {
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'token' }, repository: { full_name: 'myorg/myrepo' } },
+  describe('deployment_status', () => {
+    it.each(['failure', 'success'])('sends Telegram alert on %s state', async (state) => {
+      const fetchSpy = mockTelegramFetch();
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'deployment_status',
+          body: {
+            deployment_status: { state },
+            repository: { full_name: 'org/app' },
+          },
+        }),
+        res
+      );
+
+      expect(res._status).toBe(200);
+      expect(res._body).toEqual({ ok: true });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.text).toContain('myorg/myrepo');
-  });
 
-  it('falls back to crystalcastle when repository is missing', async () => {
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'token' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.text).toContain('crystalcastle');
-  });
+    it.each(['pending', 'in_progress'])(
+      'returns 200 silently for %s deployment state',
+      async (state) => {
+        const fetchSpy = mockTelegramFetch();
+        const res = makeRes();
 
-  it('uses HTML parse_mode for Telegram message', async () => {
-    const req = makeReq({ event: 'secret_scanning_alert', body: { alert: {} } });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.parse_mode).toBe('HTML');
-  });
-});
+        await handler(
+          makeReq({
+            event: 'deployment_status',
+            body: { deployment_status: { state } },
+          }),
+          res
+        );
 
-describe('webhook/github handler – deployment_status event', () => {
-  beforeEach(() => {
-    global.fetch = telegramOkFetch();
-    process.env.TELEGRAM_BOT = 'bot-token';
-    process.env.TELEGRAM_CHAT_ID = 'chat-id';
-  });
-
-  afterEach(() => {
-    delete process.env.TELEGRAM_BOT;
-    delete process.env.TELEGRAM_CHAT_ID;
-  });
-
-  it('sends Telegram alert on deployment failure', async () => {
-    const req = makeReq({
-      event: 'deployment_status',
-      body: { deployment_status: { state: 'failure' }, repository: { full_name: 'org/app' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._body).toEqual({ ok: true });
-    expect(global.fetch).toHaveBeenCalled();
-  });
-
-  it('sends Telegram alert on deployment success', async () => {
-    const req = makeReq({
-      event: 'deployment_status',
-      body: { deployment_status: { state: 'success' }, repository: { full_name: 'org/app' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._body).toEqual({ ok: true });
-    expect(global.fetch).toHaveBeenCalled();
-  });
-
-  it('returns 200 silently for pending deployment state', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({
-      event: 'deployment_status',
-      body: { deployment_status: { state: 'pending' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('returns 200 silently for in_progress deployment state', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({
-      event: 'deployment_status',
-      body: { deployment_status: { state: 'in_progress' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe('webhook/github handler – workflow_run event', () => {
-  beforeEach(() => {
-    global.fetch = telegramOkFetch();
-    process.env.TELEGRAM_BOT = 'bot-token';
-    process.env.TELEGRAM_CHAT_ID = 'chat-id';
-  });
-
-  afterEach(() => {
-    delete process.env.TELEGRAM_BOT;
-    delete process.env.TELEGRAM_CHAT_ID;
-  });
-
-  it('sends Telegram alert on workflow failure conclusion', async () => {
-    const req = makeReq({
-      event: 'workflow_run',
-      body: {
-        workflow_run: { conclusion: 'failure', name: 'CI Pipeline' },
-        repository: { full_name: 'org/app' },
-      },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._body).toEqual({ ok: true });
-    expect(global.fetch).toHaveBeenCalled();
-  });
-
-  it('includes the workflow name in the Telegram message', async () => {
-    const req = makeReq({
-      event: 'workflow_run',
-      body: {
-        workflow_run: { conclusion: 'failure', name: 'Deploy Production' },
-      },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.text).toContain('Deploy Production');
-  });
-
-  it('returns 200 silently for success conclusion', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({
-      event: 'workflow_run',
-      body: { workflow_run: { conclusion: 'success', name: 'CI' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('returns 200 silently for skipped conclusion', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({
-      event: 'workflow_run',
-      body: { workflow_run: { conclusion: 'skipped', name: 'Lint' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-
-  it('returns 200 silently for cancelled conclusion', async () => {
-    global.fetch = telegramOkFetch();
-    const req = makeReq({
-      event: 'workflow_run',
-      body: { workflow_run: { conclusion: 'cancelled', name: 'Test' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._ended).toBe(true);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
-});
-
-describe('webhook/github handler – Telegram error resilience', () => {
-  beforeEach(() => {
-    process.env.TELEGRAM_BOT = 'bot-token';
-    process.env.TELEGRAM_CHAT_ID = 'chat-id';
-  });
-
-  afterEach(() => {
-    delete process.env.TELEGRAM_BOT;
-    delete process.env.TELEGRAM_CHAT_ID;
-  });
-
-  it('still returns { ok: true } when Telegram fetch throws', async () => {
-    global.fetch = vi.fn().mockRejectedValueOnce(new Error('Network error'));
-    const req = makeReq({
-      event: 'secret_scanning_alert',
-      body: { alert: { secret_type: 'token' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    // Handler should absorb the Telegram error and still respond
-    expect(res._status).toBe(200);
-    expect(res._body).toEqual({ ok: true });
-  });
-
-  it('still returns { ok: true } when Telegram returns a non-ok response', async () => {
-    global.fetch = vi.fn().mockResolvedValueOnce({
-      ok: false,
-      json: vi.fn().mockResolvedValue({ ok: false, description: 'Bad Request' }),
-    });
-    const req = makeReq({
-      event: 'deployment_status',
-      body: { deployment_status: { state: 'failure' } },
-    });
-    const res = makeRes();
-    await handler(req, res);
-    expect(res._status).toBe(200);
-    expect(res._body).toEqual({ ok: true });
-  });
-});
-
-describe('webhook/github handler – Telegram message format', () => {
-  beforeEach(() => {
-    global.fetch = telegramOkFetch();
-    process.env.TELEGRAM_BOT = 'bot';
-    process.env.TELEGRAM_CHAT_ID = 'cid';
-  });
-
-  afterEach(() => {
-    delete process.env.TELEGRAM_BOT;
-    delete process.env.TELEGRAM_CHAT_ID;
-  });
-
-  it('uses POST method for Telegram API call', async () => {
-    const req = makeReq({ event: 'secret_scanning_alert', body: { alert: {} } });
-    const res = makeRes();
-    await handler(req, res);
-    expect(global.fetch).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({ method: 'POST' })
+        expect(res._status).toBe(200);
+        expect(res._ended).toBe(true);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      }
     );
   });
 
-  it('sets Content-Type to application/json for Telegram request', async () => {
-    const req = makeReq({ event: 'secret_scanning_alert', body: { alert: {} } });
-    const res = makeRes();
-    await handler(req, res);
-    const [, options] = global.fetch.mock.calls[0];
-    expect(options.headers['Content-Type']).toBe('application/json');
+  describe('workflow_run', () => {
+    it('sends Telegram alert on failure with workflow name', async () => {
+      const fetchSpy = mockTelegramFetch();
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'workflow_run',
+          body: {
+            workflow_run: { conclusion: 'failure', name: 'Deploy Production' },
+            repository: { full_name: 'org/app' },
+          },
+        }),
+        res
+      );
+
+      expect(res._status).toBe(200);
+      expect(res._body).toEqual({ ok: true });
+
+      const { parsedBody } = getTelegramCall(fetchSpy);
+      expect(parsedBody.text).toContain('Deploy Production');
+    });
+
+    it.each(['success', 'skipped', 'cancelled'])(
+      'returns 200 silently for %s conclusion',
+      async (conclusion) => {
+        const fetchSpy = mockTelegramFetch();
+        const res = makeRes();
+
+        await handler(
+          makeReq({
+            event: 'workflow_run',
+            body: { workflow_run: { conclusion, name: 'CI' } },
+          }),
+          res
+        );
+
+        expect(res._status).toBe(200);
+        expect(res._ended).toBe(true);
+        expect(fetchSpy).not.toHaveBeenCalled();
+      }
+    );
   });
 
-  it('message text contains "Crystal Castle Alert"', async () => {
-    const req = makeReq({ event: 'secret_scanning_alert', body: { alert: {} } });
-    const res = makeRes();
-    await handler(req, res);
-    const fetchBody = JSON.parse(global.fetch.mock.calls[0][1].body);
-    expect(fetchBody.text).toContain('Crystal Castle Alert');
+  describe('resilience & missing config', () => {
+    it('returns { ok: true } when Telegram fetch rejects', async () => {
+      mockTelegramFetch({ rejectError: new Error('Network error') });
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'secret_scanning_alert',
+          body: { alert: { secret_type: 'token' } },
+        }),
+        res
+      );
+
+      expect(res._status).toBe(200);
+      expect(res._body).toEqual({ ok: true });
+    });
+
+    it('returns { ok: true } when Telegram responds with non-ok status', async () => {
+      mockTelegramFetch({ ok: false, payload: { ok: false, description: 'Bad Request' } });
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'deployment_status',
+          body: { deployment_status: { state: 'failure' } },
+        }),
+        res
+      );
+
+      expect(res._status).toBe(200);
+      expect(res._body).toEqual({ ok: true });
+    });
+
+    it('does not call Telegram when env tokens are missing', async () => {
+      vi.stubEnv('TELEGRAM_BOT', '');
+      vi.stubEnv('TELEGRAM_CHAT_ID', '');
+      const fetchSpy = mockTelegramFetch();
+      const res = makeRes();
+
+      await handler(
+        makeReq({
+          event: 'secret_scanning_alert',
+          body: { alert: { secret_type: 'token' } },
+        }),
+        res
+      );
+
+      expect(res._status).toBe(200);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
   });
 });

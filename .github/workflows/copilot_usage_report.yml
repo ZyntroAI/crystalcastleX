@@ -202,4 +202,117 @@ jobs:
 3. ข้อควรเช็ก
  * โหมด schedule vs strict: หากต้องการให้รอบ cron fail ทันทีเมื่อข้อมูลว่าง ให้เปลี่ยนเงื่อนไข fail_on_empty เป็น github.event_name == 'schedule' || inputs.fail_on_empty
  * ลำดับ artifact: เพราะ step นี้รันก่อน Upload report artifact หากตั้ง fail_on_empty: true แล้ว job ล้ม จะไม่ได้อัปโหลด artifact ของรอบนั้น (ถ้ายังต้องการเก็บ log/ไฟล์ไว้ตรวจ ให้ย้าย step นี้ไปไว้หลัง upload หรือใช้ continue-on-error เฉพาะจุด)
+เพิ่ม step สำหรับแจ้งเตือนผ่าน Webhook เมื่อ copilot_usage_phase.csv ว่างหรือไม่พบไฟล์ใน .github/workflows/copilot-usage-report.yml โดยใช้ id: summary + output empty_reason จาก step สรุปเดิม แล้วส่ง JSON payload ผ่าน curl เฉพาะเมื่อมีเหตุผลว่างและตั้งค่า COPILOT_ALERT_WEBHOOK_URL ไว้
+1. ปรับ step สรุปเดิมให้ส่ง output empty_reason
+ใน step Append phase summary to job summary ให้เพิ่ม id: summary และเขียน empty_reason ลง $GITHUB_OUTPUT (และคง continue-on-error ไม่ได้จำเป็นถ้าให้ step แจ้งเตือนรันต่อ — แนะนำให้ตั้ง fail_on_empty: false ในรอบที่ต้องการรับ webhook ก่อนค่อยเปิด strict ทีหลัง):
+      - name: Append phase summary to job summary
+        id: summary
+        env:
+          ORG_NAME: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          LOOKBACK_DAYS: ${{ inputs.days || '28' }}
+          REPORT_DIR: ${{ steps.report.outputs.out_dir }}
+          FAIL_ON_EMPTY: ${{ inputs.fail_on_empty || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import pandas as pd
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          output_path = os.environ.get("GITHUB_OUTPUT")
+          report_dir = Path(os.environ["REPORT_DIR"])
+          org = os.environ["ORG_NAME"]
+          days = os.environ["LOOKBACK_DAYS"]
+          fail_on_empty = os.environ.get("FAIL_ON_EMPTY", "false").strip().lower() in (
+              "1",
+              "true",
+              "yes",
+          )
+          phase_csv = report_dir / "copilot_usage_phase.csv"
+
+          lines = [
+              f"### Copilot Usage Summary — `{org}` (last {days} days)",
+              "",
+          ]
+
+          empty_reason: str | None = None
+          if not phase_csv.exists():
+              empty_reason = "No `copilot_usage_phase.csv` report found."
+              lines.append(f"_{empty_reason}_")
+          else:
+              df_phase = pd.read_csv(phase_csv)
+              if df_phase.empty:
+                  empty_reason = "No AI adoption phase rows returned."
+                  lines.append(f"_{empty_reason}_")
+              else:
+                  headers = [str(c) for c in df_phase.columns]
+                  lines.append("| " + " | ".join(headers) + " |")
+                  lines.append("| " + " | ".join("---" for _ in headers) + " |")
+                  for row in df_phase.itertuples(index=False):
+                      cells = [
+                          str(val).replace("|", "\\|").replace("\n", " ")
+                          for val in row
+                      ]
+                      lines.append("| " + " | ".join(cells) + " |")
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+
+          if output_path:
+              clean_reason = (empty_reason or "").replace("`", "").replace("\n", " ")
+              with open(output_path, "a", encoding="utf-8") as fh:
+                  fh.write(f"empty_reason={clean_reason}\n")
+
+          if empty_reason:
+              if fail_on_empty:
+                  print(f"::error::{empty_reason}")
+                  raise SystemExit(1)
+              print(f"::warning::{empty_reason}")
+          PY
+
+2. Step แจ้งเตือนผ่าน Webhook
+วางต่อจาก step Append phase summary to job summary (หากเปิด fail_on_empty: true และต้องการให้แจ้งเตือนแม้ step ก่อนหน้า fail ให้เพิ่ม if: always() && steps.summary.outputs.empty_reason != ''):
+      - name: Notify webhook when phase report is empty
+        if: always() && steps.summary.outputs.empty_reason != '' && secrets.COPILOT_ALERT_WEBHOOK_URL != ''
+        env:
+          WEBHOOK_URL: ${{ secrets.COPILOT_ALERT_WEBHOOK_URL }}
+          ORG_NAME: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          LOOKBACK_DAYS: ${{ inputs.days || '28' }}
+          EMPTY_REASON: ${{ steps.summary.outputs.empty_reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          url = os.environ["WEBHOOK_URL"]
+          payload = {
+              "text": (
+                  f"[Copilot Usage Alert] Empty phase report for {os.environ['ORG_NAME']} "
+                  f"({os.environ['LOOKBACK_DAYS']}d): {os.environ['EMPTY_REASON']} "
+                  f"Run: {os.environ['RUN_URL']}"
+              ),
+              "org": os.environ["ORG_NAME"],
+              "days": int(os.environ["LOOKBACK_DAYS"]),
+              "reason": os.environ["EMPTY_REASON"],
+              "run_url": os.environ["RUN_URL"],
+          }
+
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              if resp.status >= 400:
+                  raise RuntimeError(f"Webhook returned HTTP {resp.status}")
+          print(f"Sent empty-report webhook notification (HTTP {resp.status}).")
+          PY
+
+3. ข้อควรเช็ก
+ * รองรับ Slack / Discord / Generic Webhook: โครงสร้าง JSON มีทั้ง text (ใช้กับ Slack Incoming Webhook ได้ทันที) และฟิลด์บริบท (org, days, reason, run_url) — หากใช้ Discord Webhook ให้เปลี่ยน key เป็น "content"
+ * Timeout & Secret Masking: ใช้ urllib.request พร้อม timeout=15 โดยไม่ต้องพึ่งแพ็กเกจเพิ่ม และเก็บ URL ไว้ใน COPILOT_ALERT_WEBHOOK_URL เท่านั้น
 

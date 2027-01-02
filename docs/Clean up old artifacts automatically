@@ -1,0 +1,187 @@
+Clean up old artifacts automatically
+
+Clean up artifacts at three levels: set a short `retention-days` per upload, lower the repository default, and run a scheduled API cleanup for artifacts already stored.
+
+## Set Retention Per Artifact
+
+```yaml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          retention-days: 7
+```
+
+Short-lived artifacts—test reports, screenshots, preview builds—rarely need the default 90 days. Build outputs used only within the same run can be set to 1–3 days.[1]
+
+## Lower the Repository Default
+
+1. Go to **Settings → Actions → General**.
+2. Find **Artifact and log retention**.
+3. Set a shorter period, such as 14 or 30 days.
+4. Save.
+
+This applies to new artifacts and logs. It does **not** retroactively delete existing artifacts, so old ones remain until their original expiration or manual deletion.[2]
+
+## Scheduled Cleanup Workflow
+
+```yaml
+name: Cleanup old artifacts
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Delete artifacts older than 30 days
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100
+              }
+            );
+
+            let deleted = 0;
+
+            for (const artifact of artifacts) {
+              if (new Date(artifact.created_at) < cutoff) {
+                await github.rest.actions.deleteArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: artifact.id
+                });
+                core.info(`Deleted ${artifact.name} (${artifact.id})`);
+                deleted++;
+              }
+            }
+
+            await core.summary
+              .addRaw(`Deleted ${deleted} artifacts older than 30 days.`)
+              .write();
+```
+
+`actions: write` is required to delete artifacts. The workflow runs weekly and can also be started manually.[3]
+
+## Delete Only Specific Artifact Names
+
+```javascript
+            const prefixes = ['playwright-report-', 'coverage-', 'dist-'];
+
+            for (const artifact of artifacts) {
+              const matches = prefixes.some((prefix) => artifact.name.startsWith(prefix));
+              const expired = new Date(artifact.created_at) < cutoff;
+
+              if (matches && expired) {
+                await github.rest.actions.deleteArtifact({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  artifact_id: artifact.id
+                });
+              }
+            }
+```
+
+This preserves artifacts you intentionally keep, such as release bundles.
+
+## Dry Run First
+
+Log what would be deleted before enabling deletion:
+
+```javascript
+            for (const artifact of artifacts) {
+              if (new Date(artifact.created_at) < cutoff) {
+                core.info(`Would delete ${artifact.name} (${artifact.id}) from ${artifact.created_at}`);
+              }
+            }
+```
+
+Run the workflow manually, inspect the log, then add the delete call.
+
+## Delete via CLI
+
+```bash
+gh api --paginate "repos/OWNER/REPO/actions/artifacts?per_page=100" \
+  --jq '.artifacts[] | select((.created_at | fromdate) < (now - 30 * 86400)) | .id' |
+while read -r id; do
+  gh api -X DELETE "repos/OWNER/REPO/actions/artifacts/$id"
+done
+```
+
+Use this for a one-off cleanup or to test the filter before scheduling it.
+
+## Delete Runs Instead of Artifacts
+
+Deleting a workflow run also deletes its artifacts:[1]
+
+```bash
+gh run list --limit 100 --json databaseId,createdAt \
+  --jq '.[] | select((.createdAt | fromdate) < (now - 30 * 86400)) | .databaseId' |
+while read -r id; do
+  gh run delete "$id"
+done
+```
+
+This also removes logs, which may be undesirable if you need an audit trail.
+
+## Overwrite Reused Artifact Names
+
+Artifact names are immutable in v4. Uploading the same name again fails unless you set:
+
+```yaml
+        with:
+          name: latest-coverage
+          path: coverage/
+          overwrite: true
+```
+
+`overwrite: true` deletes the previous artifact with that name before uploading. Use it for rolling reports rather than accumulating one per run.
+
+## Retention Limits
+
+- Default retention is 90 days.[1]
+- Public repositories support 1–90 days.
+- Private repositories can allow longer periods, up to 400 days depending on plan.[4]
+- Organization and enterprise settings can cap what repositories choose.
+- Expired artifacts are removed automatically; deletion is permanent.
+
+## Practical Policy
+
+- Build outputs consumed only by deploy: `retention-days: 1`.
+- Test reports and coverage: `retention-days: 7`.
+- Release binaries: `retention-days: 30` or attach them to a GitHub Release instead.
+- Repository default: 14–30 days.
+- Scheduled cleanup: weekly, deleting anything older than 30 days that wasn't explicitly kept.
+
+Attaching release assets to a GitHub Release is better than retaining artifacts for months, since release assets don't count against Actions artifact storage and remain available long-term.
+
+การอ้างอิง:
+[1] Removing workflow artifacts - GitHub Docs https://docs.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts
+[2] How Long Are Artifacts Kept? | WarpBuild https://www.warpbuild.com/answers/how-long-are-github-actions-artifacts-kept
+[3] REST API endpoints for GitHub Actions artifacts https://docs.github.com/en/rest/actions/artifacts
+[4] Artifact storage quota has been hit in GitHub Actions https://superci.dev/blog/github-actions-artifact-storage-quota
+[5] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts
+[6] Github Actions | SonarQube Cloud https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud
+[7] How to Manage Artifacts in GitHub Actions https://oneuptime.com/blog/post/2026-01-25-github-actions-artifacts/view
+[8] Removing workflow artifacts - GitHub Docs https://docs-internal.github.com/en/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts
+[9] Removing workflow artifacts https://docs.github.com/api/article/body?pathname=/en/enterprise-server@3.19/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts
+[10] Deleting GitHub Actions artifacts using the GitHub REST API https://www.meziantou.net/deleting-github-actions-artifacts-using-the-github-rest-api.htm
+[11] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/enterprise-cloud@latest/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts
+[12] "Artifact storage quota has been hit" · community · Discussion #169789 https://github.com/orgs/community/discussions/169789
+[13] [feat req] add option to overwrite existing artifacts · Issue #471 · actions/upload-artifact https://github.com/actions/upload-artifact/issues/471
+[14] Removing workflow artifacts https://docs.github.com/api/article/body?pathname=/en/enterprise-server@3.21/actions/how-tos/manage-workflow-runs/remove-workflow-artifacts

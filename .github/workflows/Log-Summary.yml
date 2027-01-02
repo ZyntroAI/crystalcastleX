@@ -54,9 +54,28 @@ jobs:
         continue-on-error: true
         with:
           name: workflow-logs
-          path: logs/
+          path: ${{ runner.temp }}/ci-workflow-logs
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ github.event.workflow_run.id || inputs.target_run_id }}
+
+      - name: Sanitize downloaded logs artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          SRC_DIR="${{ runner.temp }}/ci-workflow-logs"
+          if [ ! -d "${SRC_DIR}" ]; then
+            echo "::warning::No downloaded artifact directory found at ${SRC_DIR}"
+            exit 0
+          fi
+
+          # Copy only expected log-like files into workspace logs/.
+          find "${SRC_DIR}" -type f \( \
+            -name '*.log' -o \
+            -name '*.txt' -o \
+            -name '*.json' -o \
+            -name '*.ndjson' -o \
+            -name '*.gz' \
+          \) -exec cp -- "{}" logs/ \;
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

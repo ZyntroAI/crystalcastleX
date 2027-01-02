@@ -1,0 +1,205 @@
+เนื้อหานี้เป็นเอกสาร GitHub Docs เรื่อง Adding items to GitHub Projects (Projects V2) ซึ่งอธิบายวิธีเพิ่ม Issues, Pull Requests และ Draft Issues เข้าไปใน Project ทั้งแบบรายรายการและแบบ Bulk
+
+สำหรับ ZyntroAI สามารถนำแนวคิดนี้ไปพัฒนาเป็นระบบ Project Management Automation + Pull Request Workflow Agent ได้
+
+### 1\. Core Features
+
+| Feature        | Description                    | Automation        |
+| -------------- | ------------------------------ | ----------------- |
+| Add Issues     | เพิ่ม Issue เข้า Project       | Manual / API      |
+| Add PRs        | เพิ่ม Pull Request             | Manual / API      |
+| Bulk Add       | เพิ่มหลายรายการพร้อมกัน        | GraphQL           |
+| Auto Add       | เพิ่มรายการตาม Filter          | Built-in Workflow |
+| Draft Issues   | สร้าง Issue ชั่วคราว           | Project UI        |
+| Project Fields | กำหนด Status และ Custom Fields | GraphQL           |
+| Auto Archive   | Archive รายการตามเงื่อนไข      | Built-in Workflow |
+
+### 2\. Recommended Architecture
+
+GitHub Repositories
+
+Issues · Pull Requests · Labels
+
+GitHub Projects V2
+
+Project Items · Status · Custom Fields
+
+ZyntroAI Automation Layer
+
+GitHub Actions · GraphQL API · FastAPI
+
+AI Workflow Agents
+
+Issue Agent · PR Agent · Project Agent
+
+### 3\. GitHub GraphQL API
+
+GitHub Projects V2 ใช้ GraphQL API สำหรับจัดการ Project Items
+
+เพิ่ม Issue หรือ Pull Request เข้า Project
+
+```graphql
+mutation AddProjectItem(
+  $projectId: ID!
+  $contentId: ID!
+) {
+  addProjectV2ItemById(
+    input: {
+      projectId: $projectId
+      contentId: $contentId
+    }
+  ) {
+    item {
+      id
+    }
+  }
+}
+```
+
+Variables:
+
+```json
+{
+  "projectId": "PROJECT_NODE_ID",
+  "contentId": "ISSUE_OR_PR_NODE_ID"
+}
+```
+
+ดึงรายการใน Project
+
+```graphql
+query GetProjectItems(
+  $projectId: ID!
+  $after: String
+) {
+  node(id: $projectId) {
+    ... on ProjectV2 {
+      items(first: 100, after: $after) {
+        nodes {
+          id
+          content {
+            ... on Issue {
+              title
+              number
+              url
+            }
+            ... on PullRequest {
+              title
+              number
+              url
+            }
+          }
+        }
+        pageInfo {
+          hasNextPage
+          endCursor
+        }
+      }
+    }
+  }
+}
+```
+
+### 4\. Recommended Repository Structure
+
+```text
+.github/
+├── workflows/
+│   ├── project-automation.yml
+│   ├── issue-to-project.yml
+│   └── pr-to-project.yml
+│
+├── scripts/
+│   ├── add_project_item.py
+│   ├── bulk_add_project_items.py
+│   └── sync_project_status.py
+│
+└── config/
+    └── project-automation.json
+
+backend/
+└── app/
+    └── integrations/
+        └── github/
+            └── projects/
+                ├── client.py
+                ├── queries.py
+                ├── mutations.py
+                ├── items.py
+                ├── fields.py
+                ├── automation.py
+                └── schemas.py
+
+docs/
+└── github/
+    └── projects-v2-automation.md
+```
+
+### 5\. Recommended Automation Rules
+
+ตัวอย่าง Configuration สำหรับ ZyntroAI:
+
+```json
+{
+  "version": "1.0.0",
+  "project_automation": {
+    "enabled": true,
+    "triggers": {
+      "issues": {
+        "enabled": true,
+        "events": ["opened", "reopened"],
+        "filters": {
+          "labels": ["bug", "enhancement"]
+        }
+      },
+      "pull_requests": {
+        "enabled": true,
+        "events": ["opened", "reopened", "ready_for_review"]
+      }
+    },
+    "defaults": {
+      "issue_status": "Todo",
+      "pull_request_status": "In Progress"
+    },
+    "safety": {
+      "dry_run": true,
+      "prevent_duplicates": true,
+      "require_project_id": true
+    }
+  }
+}
+```
+
+### 6\. Security Requirements
+
+* ใช้ GitHub GraphQL API และ Token ที่มีสิทธิ์ขั้นต่ำ
+
+* ใช้ `read:project` สำหรับอ่าน Project
+
+* ใช้ `project` scope สำหรับจัดการ Project ตามข้อกำหนดของ Token
+
+* ใช้ `PROJECT_ID` ผ่าน GitHub Actions Secrets หรือ Variables
+
+* ป้องกันการเพิ่มรายการซ้ำด้วย Node ID
+
+* รองรับ Pagination สำหรับ Bulk Operations
+
+* บันทึก Audit Logs ทุกครั้งที่เพิ่มหรือลบรายการ
+
+* ใช้ `dry_run` ก่อนเปิด Automation จริง
+
+### 7\. Recommended Development Roadmap
+
+| Phase | Implementation            | Priority |
+| ----- | ------------------------- | -------- |
+| 1     | GraphQL Client            | High     |
+| 2     | Add Issue / PR            | High     |
+| 3     | Bulk Add                  | High     |
+| 4     | Project Fields Sync       | High     |
+| 5     | GitHub Actions Automation | High     |
+| 6     | AI Project Agent          | Medium   |
+| 7     | Audit & Observability     | Medium   |
+
+English summary: GitHub Projects V2 can serve as the central task-management layer for ZyntroAI. GraphQL provides programmatic item management, while GitHub Actions and FastAPI agents provide automation, synchronization, and auditability.
+
+เอกสารอ้างอิง: [GitHub Docs — Adding items to your projects](https://docs.github.com/en/issues/planning-and-tracking-with-projects/managing-items-in-your-project/adding-items-to-your-project?utm_source=chatgpt.com) และ [GitHub GraphQL API](https://docs.github.com/en/graphql?utm_source=chatgpt.com).

@@ -1,0 +1,56 @@
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Workflow Policy",
+  "type": "object",
+  "required": ["version", "policy", "required_workflows"],
+  "properties": {
+    "version": {
+      "type": "string"
+    },
+    "policy": {
+      "type": "object",
+      "required": [
+        "minimum_permissions",
+        "require_timeout",
+        "require_concurrency",
+        "require_pinned_actions",
+        "allow_pull_request_target",
+        "allow_continue_on_error_for_security"
+      ],
+      "properties": {
+        "minimum_permissions": {
+          "type": "boolean"
+        },
+        "require_timeout": {
+          "type": "boolean"
+        },
+        "require_concurrency": {
+          "type": "boolean"
+        },
+        "require_pinned_actions": {
+          "type": "boolean"
+        },
+        "allow_pull_request_target": {
+          "type": "boolean"
+        },
+        "allow_continue_on_error_for_security": {
+          "type": "boolean"
+        },
+        "require_security_scanning": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false
+    },
+    "required_workflows": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-zA-Z0-9_.-]+\\.ya?ml$"
+      },
+      "uniqueItems": true
+    }
+  },
+  "additionalProperties": false
+}

@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #151: Potential fix for code scanning alert no. 1929: Workflow does not contain permissions (@zyntromedia)
+- Merge commit: `802db05e5d607ac5541454fa4d2e85eb5fdd8d23`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

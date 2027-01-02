@@ -1,0 +1,10 @@
+{
+  "include": [
+    "check-trivyignore-expiry.py",
+    "test_check_trivyignore_expiry.py"
+  ],
+  "pythonVersion": "3.12",
+  "typeCheckingMode": "standard",
+  "reportMissingImports": "error",
+  "reportUnusedImport": "warning"
+}

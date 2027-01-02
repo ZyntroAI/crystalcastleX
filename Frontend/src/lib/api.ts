@@ -2,6 +2,7 @@ export interface HealthResponse {
   status: string;
   app: string;
   version: string;
+  sha?: string;
   timestamp: string;
   environment: string;
   checks: {
@@ -40,25 +41,53 @@ export interface RagSearchResult {
   score?: number;
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly path: string;
+  readonly body: string;
+
+  constructor(status: number, path: string, body: string, statusText: string) {
+    super(`API ${status} on ${path}: ${body || statusText}`);
+    this.name = "ApiError";
+    this.status = status;
+    this.path = path;
+    this.body = body;
+  }
+}
+
 const API_BASE = (
   process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8123"
 ).replace(/\/+$/, "");
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
+async function request<T>(
+  path: string,
+  init?: RequestInit & { timeoutMs?: number }
+): Promise<T> {
+  const { timeoutMs = 10_000, headers, ...rest } = init ?? {};
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`API ${res.status} on ${path}: ${body || res.statusText}`);
+  const mergedHeaders = new Headers(headers);
+  if (rest.body != null && !mergedHeaders.has("Content-Type")) {
+    mergedHeaders.set("Content-Type", "application/json");
   }
-  return res.json() as Promise<T>;
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...rest,
+      signal: rest.signal ?? controller.signal,
+      headers: mergedHeaders,
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new ApiError(res.status, path, body, res.statusText);
+    }
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export const api = {
@@ -129,9 +158,22 @@ export const api = {
       `/api/gitignore?stack=${stack}`
     ),
 
-  // ส่ง X-C0-Gate เฉพาะเมื่อผู้ใช้กรอกเองหรือเรียกผ่าน server route/proxy
+  // เรียกตรงเฉพาะกรณีฝั่ง server/proxy หรือ token ที่ผู้ใช้กรอกเอง
   c0Gate: (gateToken: string) =>
     request<Record<string, unknown>>("/api/c0", {
       headers: { "X-C0-Gate": gateToken },
     }),
+
+  // เรียกผ่าน Next.js Route Handler (/api/c0) เพื่อเก็บ secret ไว้ฝั่ง server
+  c0GateProxy: async (gateToken?: string) => {
+    const res = await fetch("/api/c0", {
+      headers: gateToken ? { "X-C0-Gate": gateToken } : undefined,
+      cache: "no-store",
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new ApiError(res.status, "/api/c0", body, res.statusText);
+    }
+    return (await res.json()) as Record<string, unknown>;
+  },
 };

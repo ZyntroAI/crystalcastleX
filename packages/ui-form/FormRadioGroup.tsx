@@ -21,17 +21,17 @@ export function FormRadioGroup<TFieldValues extends FieldValues = FieldValues>({
   const errorMessage = errors[name]?.message as string | undefined;
 
   return (
-    <div style={{ marginBottom: '1rem' }}>
-      {label && <label style={{ display: 'block', fontWeight: 600, marginBottom: '0.5rem' }}>{label}</label>}
-      <div style={{ display: 'flex', gap: '1rem' }}>
+    <div className="mb-4">
+      {label && <label className="block font-semibold mb-2">{label}</label>}
+      <div className="flex gap-4">
         {options.map((opt) => (
-          <label key={opt.value} style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
+          <label key={opt.value} className="flex items-center gap-1">
             <input type="radio" value={opt.value} {...register(name)} />
             {opt.label}
           </label>
         ))}
       </div>
-      {errorMessage && <span style={{ color: 'red', fontSize: '0.85rem', display: 'block' }}>{errorMessage}</span>}
+      {errorMessage && <span className="block mt-1 text-red-500 text-sm">{errorMessage}</span>}
     </div>
   );
 }

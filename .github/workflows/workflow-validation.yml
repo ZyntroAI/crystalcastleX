@@ -1,0 +1,50 @@
+
+name: Workflow Validation
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/**"
+      - ".github/config/**"
+      - ".github/scripts/**"
+
+  push:
+    branches:
+      - main
+    paths:
+      - ".github/workflows/**"
+      - ".github/config/**"
+      - ".github/scripts/**"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workflow-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Validate Workflow Policies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@692973e3d937129bcbf40652eb9f2f61becf334
+
+      - name: Setup Python dependencies
+        run: |
+          python -m pip install --disable-pip-version-check PyYAML pytest
+
+      - name: Validate workflows
+        run: |
+          python .github/scripts/validate-workflows.py
+
+      - name: Run validator tests
+        env:
+          PYTHONPATH: .github/scripts
+        run: |
+          pytest -q .github/scripts/tests/

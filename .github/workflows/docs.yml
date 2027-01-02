@@ -153,3 +153,80 @@ jobs:
 
           print(f"Verified {len(all_md)} Markdown file(s) are all present in nav.")
           PY
+                - name: Check unreferenced docs files (orphan check)
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import yaml
+
+          config = yaml.safe_load(Path("mkdocs.yml").read_text(encoding="utf-8"))
+          docs_dir = Path(config.get("docs_dir", "docs")).resolve()
+          nav = config.get("nav")
+
+          excluded_dirs = {"drafts", "_drafts", "_partials", "_snippets"}
+          nav_files: set[Path] = set()
+
+          def collect_nav(node: object) -> None:
+              if isinstance(node, str):
+                  rel = node.split("#", 1)[0]
+                  if rel.endswith(".md"):
+                      nav_files.add((docs_dir / rel).resolve())
+              elif isinstance(node, list):
+                  for item in node:
+                      collect_nav(item)
+              elif isinstance(node, dict):
+                  for value in node.values():
+                      collect_nav(value)
+
+          def is_ignored_doc(path: Path) -> bool:
+              rel_parts = path.relative_to(docs_dir).parts
+              if any(part.startswith("_") or part.lower() in excluded_dirs for part in rel_parts[:-1]):
+                  return True
+              return path.name.startswith("_")
+
+          if nav is not None:
+              collect_nav(nav)
+
+          discovered_md = {p.resolve() for p in docs_dir.rglob("*.md")}
+          ignored_md = {p for p in discovered_md if is_ignored_doc(p)}
+          active_md = discovered_md - ignored_md
+          orphans = sorted(active_md - nav_files)
+          referenced_active = len(active_md & nav_files)
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary_path:
+              status = "FAIL" if orphans else "PASS"
+              lines = [
+                  "### Docs Orphan Check Summary",
+                  "",
+                  "| Metric | Count |",
+                  "| --- | ---: |",
+                  f"| Total Markdown files discovered | {len(discovered_md)} |",
+                  f"| Excluded (drafts / `_` prefixes) | {len(ignored_md)} |",
+                  f"| Active Markdown files checked | {len(active_md)} |",
+                  f"| Referenced in `nav` | {referenced_active} |",
+                  f"| Unreferenced (orphans) | {len(orphans)} |",
+                  f"| Status | {status} |",
+              ]
+              if ignored_md:
+                  lines.extend(["", "<details><summary>Excluded files</summary>", ""])
+                  for path in sorted(ignored_md):
+                      lines.append(f"- `{path.relative_to(docs_dir.parent)}`")
+                  lines.extend(["", "</details>"])
+              if orphans:
+                  lines.extend(["", "**Orphan files:**", ""])
+                  for path in orphans:
+                      lines.append(f"- `{path.relative_to(docs_dir.parent)}`")
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+
+          if orphans:
+              print("::error::Found Markdown files under docs/ not listed in mkdocs.yml nav:")
+              for path in orphans:
+                  print(f"  - {path.relative_to(docs_dir.parent)}")
+              raise SystemExit(1)
+
+          print(f"Verified {len(active_md)} active Markdown file(s) are all present in nav.")
+          PY
+

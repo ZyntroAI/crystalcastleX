@@ -52,3 +52,15 @@ npm run build
  * Backend pairing: เปิด FastAPI ที่ [http://127.0.0.1:8123](http://127.0.0.1:8123) (หรือตั้ง NEXT_PUBLIC_API_BASE ให้ชี้ไปที่ host/proxy ที่ถูกต้อง) แล้วลอง ingest/search, add evidence และ create room
  * Security: ยืนยันว่าไม่มี NEXT_PUBLIC_C0_GATE_TOKEN หรือ secret ใดๆ ใน .env / bundle
 ถ้าอยากเพิ่ม Helping Tools Panel (shrink / eslint / gitignore) หรือทำ Next.js route proxy สำหรับ /api/c0 ต่อ แจ้งได้เลยครับ
+
+
+import { ConsoleShell } from "@/components/ConsoleShell";
+
+export const dynamic = "force-dynamic";
+
+export default function HomePage() {
+  const isMock = process.env.NEXT_PUBLIC_USE_MOCK === "true";
+
+  return <ConsoleShell isMock={isMock} />;
+}
+

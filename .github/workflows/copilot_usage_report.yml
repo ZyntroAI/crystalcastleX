@@ -385,4 +385,93 @@ jobs:
 3. ข้อควรเช็ก
  * Default สำหรับ repo สาธารณะ: หากย้าย workflow นี้ไปใช้ใน repo ที่เปิดให้คนนอกเห็น log หรือตั้งค่า webhook ที่ส่งข้ามขอบเขต แนะนำให้ตั้งค่าเริ่มต้นเป็น true หรือบังคับ redact = True ในรอบ schedule
  * การตรวจสอบฝั่งผู้รับ: เมื่อเปิด redact แล้ว run_url จะไม่ถูกส่งใน payload (และ org จะเป็น "[REDACTED]") จึงควรใช้ redacted: true แยก routing ในตัวรับ webhook แทนการอ้างอิงชื่อ org
+เพิ่ม HMAC-SHA256 signature header (X-Copilot-Signature-256) พร้อม timestamp header (X-Copilot-Timestamp) ให้ step แจ้งเตือน webhook ใน .github/workflows/copilot-usage-report.yml เพื่อช่วยยืนยันความถูกต้องของ payload และลดความเสี่ยง replay attack
+1. อัปเดต step Notify webhook when phase report is empty
+เพิ่ม WEBHOOK_SECRET จาก secret COPILOT_ALERT_WEBHOOK_SECRET และคำนวณ HMAC บน raw JSON bytes รูปแบบ <timestamp>.<raw_body> (หากไม่ได้ตั้ง secret ไว้จะส่งเฉพาะ Content-Type โดยไม่แนบ signature header):
+      - name: Notify webhook when phase report is empty
+        if: always() && steps.summary.outputs.empty_reason != '' && secrets.COPILOT_ALERT_WEBHOOK_URL != ''
+        env:
+          WEBHOOK_URL: ${{ secrets.COPILOT_ALERT_WEBHOOK_URL }}
+          WEBHOOK_SECRET: ${{ secrets.COPILOT_ALERT_WEBHOOK_SECRET }}
+          ORG_NAME: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          LOOKBACK_DAYS: ${{ inputs.days || '28' }}
+          EMPTY_REASON: ${{ steps.summary.outputs.empty_reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REDACT_METADATA: ${{ inputs.redact_webhook_metadata || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import hmac
+          import json
+          import os
+          import time
+          import urllib.request
+
+          url = os.environ["WEBHOOK_URL"]
+          secret = os.environ.get("WEBHOOK_SECRET", "").strip()
+          days = int(os.environ["LOOKBACK_DAYS"])
+          reason = os.environ["EMPTY_REASON"]
+          redact = os.environ.get("REDACT_METADATA", "false").strip().lower() in (
+              "1",
+              "true",
+              "yes",
+          )
+
+          if redact:
+              org_value = "[REDACTED]"
+              run_url_value: str | None = None
+              text = f"[Copilot Usage Alert] Empty phase report ({days}d): {reason}"
+          else:
+              org_value = os.environ["ORG_NAME"]
+              run_url_value = os.environ["RUN_URL"]
+              text = (
+                  f"[Copilot Usage Alert] Empty phase report for {org_value} "
+                  f"({days}d): {reason} Run: {run_url_value}"
+              )
+
+          payload: dict[str, object] = {
+              "text": text,
+              "org": org_value,
+              "days": days,
+              "reason": reason,
+              "redacted": redact,
+          }
+          if run_url_value is not None:
+              payload["run_url"] = run_url_value
+
+          raw_body = json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+          timestamp = str(int(time.time()))
+
+          headers = {
+              "Content-Type": "application/json; charset=utf-8",
+              "X-Copilot-Timestamp": timestamp,
+          }
+
+          if secret:
+              signing_input = timestamp.encode("ascii") + b"." + raw_body
+              digest = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).hexdigest()
+              headers["X-Copilot-Signature-256"] = f"sha256={digest}"
+          else:
+              print("::warning::COPILOT_ALERT_WEBHOOK_SECRET is not set; sending unsigned webhook.")
+
+          req = urllib.request.Request(
+              url,
+              data=raw_body,
+              headers=headers,
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              if resp.status >= 400:
+                  raise RuntimeError(f"Webhook returned HTTP {resp.status}")
+              print(f"Sent empty-report webhook notification (HTTP {resp.status}).")
+          PY
+
+2. การตรวจสอบฝั่งผู้รับ (Receiver Verification)
+ฝั่ง endpoint ที่รับ webhook ควรคำนวณซ้ำจาก raw request body (ห้าม parse แล้ว re-serialize JSON ก่อน verify เพราะ whitespace/key order อาจเปลี่ยน) และใช้ hmac.compare_digest:
+ * อ่าน X-Copilot-Timestamp และตรวจอายุ timestamp (เช่น ยอมรับเฉพาะผลต่างไม่เกิน 300 วินาที)
+ * สร้าง expected = "sha256=" + hmac.new(secret, f"{timestamp}.{raw_body}".encode(), sha256).hexdigest()
+ * เปรียบเทียบกับ X-Copilot-Signature-256 ด้วย hmac.compare_digest
+3. ข้อควรเช็ก
+ * บังคับ sign ในโปรดักชัน: หากไม่ต้องการให้เผลอส่งแบบไม่มีลายเซ็น สามารถเปลี่ยน warning เป็น raise RuntimeError("Missing COPILOT_ALERT_WEBHOOK_SECRET") หรือเพิ่มเงื่อนไขใน if: ของ step ได้
+ * Secret rotation: หากหมุน COPILOT_ALERT_WEBHOOK_SECRET ให้สลับ secret ที่ฝั่ง receiver รองรับช่วงเปลี่ยนผ่านก่อน
 

@@ -331,9 +331,8 @@ def cmd_secrets(
     if as_json:
         print(json.dumps({"count": len(findings), "findings": findings}, ensure_ascii=False, indent=2))
     elif findings:
-        print(f"⚠️ พบสิ่งที่อาจเป็นความลับ {len(findings)} รายการ:")
-        for item in findings:
-            print(f"  - {item['file']}:{item['line']} [{item['type']}]")
+        print(f"⚠️ พบสิ่งที่อาจเป็นความลับ {len(findings)} รายการ")
+        print("  - รายละเอียดถูกปกปิดเพื่อความปลอดภัย (ใช้โหมด JSON หากต้องการประมวลผลต่ออย่างระมัดระวัง)")
     else:
         print("✅ ไม่พบรูปแบบที่น่าสงสัย")
 

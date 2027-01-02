@@ -1,0 +1,156 @@
+Check remaining artifact storage usage via API
+
+There's no single "remaining artifact storage" endpoint. The REST API exposes artifact sizes per repository, and organization billing exposes shared storage that includes artifacts plus Packages.
+
+## Total Artifact Bytes for One Repository
+
+```bash
+gh api --paginate "repos/OWNER/REPO/actions/artifacts?per_page=100" \
+  --jq '.artifacts[] | select(.expired == false) | .size_in_bytes' |
+awk '{ total += $1 } END { printf "%.2f GiB\n", total / 1073741824 }'
+```
+
+This sums `size_in_bytes` for live artifacts across all pages. Filtering `expired == false` excludes artifacts past retention that haven't been purged yet.[1]
+
+## Count and Size Together
+
+```bash
+gh api --paginate "repos/OWNER/REPO/actions/artifacts?per_page=100" \
+  --jq '.artifacts[] | select(.expired == false) | [.size_in_bytes, .name, .created_at, .id] | @tsv' |
+awk -F'\t' '
+  { total += $1; count++ }
+  END { printf "%d artifacts, %.2f GiB\n", count, total / 1073741824 }
+'
+```
+
+## Largest Artifacts
+
+```bash
+gh api --paginate "repos/OWNER/REPO/actions/artifacts?per_page=100" \
+  --jq '.artifacts[] | select(.expired == false) | [.size_in_bytes, .name, .created_at, .id] | @tsv' |
+sort -rn |
+head -20 |
+awk -F'\t' '{ printf "%8.1f MB  %-40s %s  id=%s\n", $1/1048576, $2, $3, $4 }'
+```
+
+This is the fastest way to find what's consuming storage.
+
+## Organization Shared Storage
+
+```bash
+gh api /orgs/ORG/settings/billing/shared-storage
+```
+
+The response includes:
+
+- `days_left_in_billing_cycle`
+- `estimated_paid_storage_for_month`
+- `estimated_storage_for_month`
+
+This covers GitHub Actions artifacts and GitHub Packages together, because they share one allowance. It does not isolate artifact usage or report a remaining quota.[2]
+
+## Cache Usage Is Separate
+
+```bash
+gh api repos/OWNER/REPO/actions/cache/usage
+```
+
+Returns fields such as `active_caches_size_in_bytes` and `active_caches_count`. Cache storage has its own 10 GB-per-repository allowance and is not pooled with artifacts.[3]
+
+## Organization Artifact Totals
+
+There's no organization-wide artifact listing endpoint. Iterate repositories:
+
+```bash
+gh repo list ORG --limit 1000 --json nameWithOwner --jq '.[].nameWithOwner' |
+while read -r repo; do
+  bytes=$(gh api --paginate "repos/$repo/actions/artifacts?per_page=100" \
+    --jq '.artifacts[] | select(.expired == false) | .size_in_bytes' |
+    awk '{ s += $1 } END { print s + 0 }')
+  printf "%12d  %s\n" "$bytes" "$repo"
+done |
+sort -rn |
+awk '{ printf "%8.2f GiB  %s\n", $1/1073741824, $2 }'
+```
+
+This can hit API rate limits on large organizations. Use a token with appropriate read access and consider limiting the repository list.
+
+## Check via the UI
+
+For a quick view:
+
+1. Open the organization or personal account.
+2. Go to **Settings → Billing and licensing**.
+3. Open **Usage** or **Metered usage**.
+4. Look for Actions storage.
+
+GitHub reports storage as accrued GB-hours for billing, not as a simple current byte count.
+
+## What "Remaining" Means
+
+There is no API field for "artifact storage remaining." To estimate it:
+
+```text
+remaining = included allowance - current live artifact bytes - Packages storage
+```
+
+Included storage depends on your plan, and artifacts share that pool with Packages. Cache storage is separate. For exact billing figures, use the billing usage page or the shared-storage endpoint.[2]
+
+## Practical Monitoring Workflow
+
+```yaml
+name: Artifact storage report
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const artifacts = await github.paginate(
+              github.rest.actions.listArtifactsForRepo,
+              {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                per_page: 100
+              }
+            );
+
+            const live = artifacts.filter((artifact) => !artifact.expired);
+            const bytes = live.reduce((sum, artifact) => sum + artifact.size_in_bytes, 0);
+            const gib = (bytes / 1073741824).toFixed(2);
+
+            await core.summary
+              .addHeading('Artifact storage')
+              .addRaw(`${live.length} live artifacts using ${gib} GiB`)
+              .write();
+```
+
+Run it weekly to catch growth before it becomes a billing problem.
+
+การอ้างอิง:
+[1] GitHub Free: Shared Packages and Actions Artifacts Storage and Billing Behavior · community · Discussion #215106 https://github.com/orgs/community/discussions/215106
+[2] GitHub Docs https://docs.github.com/api/article/body?pathname=/en/billing/concepts/product-billing/github-actions
+[3] REST API endpoints for GitHub Actions cache https://docs.github.com/en/rest/actions/cache
+[4] GitHub Actions billing https://docs.github.com/api/article?pathname=/en/enterprise-cloud@latest/billing/concepts/product-billing/github-actions
+[5] GitHub v3 REST API https://raw.githubusercontent.com/github/rest-api-description/13c873cb3b15ffd5bcd88c6d6270a963ef4518f6/descriptions/api.github.com/api.github.com.yaml
+[6] GitHub Actions Monitoring Usage Limits & Controlling Costs https://www.cosmiclearn.com/ghactions/governance-usage-limits-billing.php
+[7] Challenge 36: Retention strategies https://azurecertprep.github.io/docs/az-400/03f-pipeline-operations/challenge-36
+[8] Endpoints available for GitHub App user access tokens https://docs.github.com/en/rest/authentication/endpoints-available-for-github-app-user-access-tokens
+[9] awskills/skills/github-artifact-quota.md at d408adab7ce16d9c8215aa80d8a425adcde2b11c · Aitherium/awskills https://github.com/Aitherium/awskills/blob/d408adab7ce16d9c8215aa80d8a425adcde2b11c/skills/github-artifact-quota.md
+[10] github-actions-runners-guide/github-actions-minutes-pricing.md at main · claycantrell/github-actions-runners-guide https://github.com/claycantrell/github-actions-runners-guide/blob/main/github-actions-minutes-pricing.md
+[11] fullapi.html.md https://ghapi.fast.ai/fullapi.html.md
+[12] REST API endpoints for GitHub Actions cache - GitHub Enterprise Cloud Docs https://docs.github.com/en/enterprise-cloud@latest/rest/actions/cache
+[13] Reconcile artifact retention period against COGS · Issue #278 · rjmurillo/ai-agents https://github.com/rjmurillo/ai-agents/issues/278
+[14] Actions artifact uploads still blocked more than 12 hours after cleanup · community · Discussion #211467 https://github.com/orgs/community/discussions/211467
+[15] GitHub Actions artifact storage quota remains blocked after deleting old workflow runs · community · Discussion #215740 https://github.com/orgs/community/discussions/215740

@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #138: Create security-suite.yml (@zyntromedia)
+- Merge commit: `2b1a724f0451a7b974a7049a2bc7800a34bc3fa5`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

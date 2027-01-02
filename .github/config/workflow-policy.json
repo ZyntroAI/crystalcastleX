@@ -1,0 +1,21 @@
+
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "version": "1.0.0",
+  "policy": {
+    "minimum_permissions": true,
+    "require_timeout": true,
+    "require_concurrency": true,
+    "require_pinned_actions": true,
+    "allow_pull_request_target": false,
+    "allow_continue_on_error_for_security": false,
+    "require_security_scanning": true
+  },
+  "required_workflows": [
+    "ci.yml",
+    "codeql.yml",
+    "secret-scan.yml",
+    "dependency-review.yml",
+    "container-scan.yml"
+  ]
+}

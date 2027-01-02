@@ -62,3 +62,45 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+      - name: Strict build check
+        run: mkdocs build --strict
+
+      - name: Check unreferenced docs files (orphan check)
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          config = yaml.safe_load(Path("mkdocs.yml").read_text(encoding="utf-8"))
+          docs_dir = Path(config.get("docs_dir", "docs")).resolve()
+          nav = config.get("nav")
+
+          nav_files: set[Path] = set()
+
+          def collect_nav(node: object) -> None:
+              if isinstance(node, str):
+                  # ตัด anchor (#...) ออกถ้ามี
+                  rel = node.split("#", 1)[0]
+                  if rel.endswith(".md"):
+                      nav_files.add((docs_dir / rel).resolve())
+              elif isinstance(node, list):
+                  for item in node:
+                      collect_nav(item)
+              elif isinstance(node, dict):
+                  for value in node.values():
+                      collect_nav(value)
+
+          if nav is not None:
+              collect_nav(nav)
+
+          all_md = {p.resolve() for p in docs_dir.rglob("*.md")}
+          orphans = sorted(all_md - nav_files)
+
+          if orphans:
+              print("::error::Found Markdown files under docs/ not listed in mkdocs.yml nav:")
+              for path in orphans:
+                  print(f"  - {path.relative_to(docs_dir.parent)}")
+              raise SystemExit(1)
+
+          print(f"Verified {len(all_md)} Markdown file(s) are all present in nav.")
+          PY

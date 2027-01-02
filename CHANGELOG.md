@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #147: Create Upload logs when a job fails (@zyntromedia)
+- Merge commit: `48b6c8ff0c2e0414118a8776acee405657d49547`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #146: Create scripts/pyrightconfig.json (@zyntromedia)
+- Merge commit: `85acf8baeafc0da04793ff4e04c0342c44640755`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

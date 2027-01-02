@@ -1,0 +1,66 @@
+name: Validate Key Rotation Metadata
+
+on:
+  pull_request:
+    paths:
+      - ".github/key-rotation.json"
+      - ".github/key-rotation.schema.json"
+      - ".github/workflows/validate-key-rotation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate key-rotation.json
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install validators
+        run: python -m pip install --upgrade pip check-jsonschema
+
+      - name: Validate against JSON Schema
+        run: check-jsonschema --schemafile .github/key-rotation.schema.json .github/key-rotation.json
+
+      - name: Guard against secret-like fields or values
+        run: |
+          python - <<'PY'
+          import json, re, sys
+
+          with open(".github/key-rotation.json", "r", encoding="utf-8") as f:
+              data = json.load(f)
+
+          forbidden_keys = {"secret", "token", "value", "private_key", "api_key", "hash", "prefix"}
+          secret_patterns = [
+              re.compile(r"\bsk-[A-Za-z0-9_-]{10,}\b"),
+              re.compile(r"\bghp_[A-Za-z0-9]{20,}\b"),
+              re.compile(r"\bAIza[0-9A-Za-z\-_]{20,}\b"),
+          ]
+
+          def walk(node, path="root"):
+              if isinstance(node, dict):
+                  for k, v in node.items():
+                      if k.lower() in forbidden_keys:
+                          print(f"ERROR: Forbidden metadata key '{k}' at {path}", file=sys.stderr)
+                          sys.exit(1)
+                      walk(v, f"{path}.{k}")
+              elif isinstance(node, list):
+                  for i, v in enumerate(node):
+                      walk(v, f"{path}[{i}]")
+              elif isinstance(node, str):
+                  for pat in secret_patterns:
+                      if pat.search(node):
+                          print(f"ERROR: Secret-like string detected at {path}", file=sys.stderr)
+                          sys.exit(1)
+
+          walk(data)
+          print("OK: No forbidden metadata keys or secret-like patterns found.")
+          PY

@@ -179,8 +179,8 @@ def get_status() -> dict:
         try:
             for table in counts:
                 counts[table] = _state["conn"].execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-        except Exception as exc:  # noqa: BLE001
-            _state["reason"] = f"count query failed: {exc}"[:220]
+        except Exception:  # noqa: BLE001
+            _state["reason"] = "count query failed"
     elif _state["mode"] == "memory-fallback":
         counts = {"rooms": len(_memory_rooms), "evidence": len(_memory_evidence), "documents": len(_memory_documents)}
     return {

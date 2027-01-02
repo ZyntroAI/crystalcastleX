@@ -315,4 +315,74 @@ jobs:
 3. ข้อควรเช็ก
  * รองรับ Slack / Discord / Generic Webhook: โครงสร้าง JSON มีทั้ง text (ใช้กับ Slack Incoming Webhook ได้ทันที) และฟิลด์บริบท (org, days, reason, run_url) — หากใช้ Discord Webhook ให้เปลี่ยน key เป็น "content"
  * Timeout & Secret Masking: ใช้ urllib.request พร้อม timeout=15 โดยไม่ต้องพึ่งแพ็กเกจเพิ่ม และเก็บ URL ไว้ใน COPILOT_ALERT_WEBHOOK_URL เท่านั้น
+เพิ่มตัวเลือก redact_webhook_metadata (ค่าเริ่มต้น false) ใน .github/workflows/copilot-usage-report.yml เพื่อซ่อนชื่อ org และ run_url ออกจาก JSON payload และข้อความแจ้งเตือนของ webhook เมื่อเปิดใช้งาน
+1. เพิ่ม input ใน workflow_dispatch
+      redact_webhook_metadata:
+        description: "Redact organization name and workflow run URL from webhook payloads"
+        required: false
+        default: false
+        type: boolean
+
+2. อัปเดต step Notify webhook when phase report is empty
+      - name: Notify webhook when phase report is empty
+        if: always() && steps.summary.outputs.empty_reason != '' && secrets.COPILOT_ALERT_WEBHOOK_URL != ''
+        env:
+          WEBHOOK_URL: ${{ secrets.COPILOT_ALERT_WEBHOOK_URL }}
+          ORG_NAME: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          LOOKBACK_DAYS: ${{ inputs.days || '28' }}
+          EMPTY_REASON: ${{ steps.summary.outputs.empty_reason }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REDACT_METADATA: ${{ inputs.redact_webhook_metadata || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import urllib.request
+
+          url = os.environ["WEBHOOK_URL"]
+          days = int(os.environ["LOOKBACK_DAYS"])
+          reason = os.environ["EMPTY_REASON"]
+          redact = os.environ.get("REDACT_METADATA", "false").strip().lower() in (
+              "1",
+              "true",
+              "yes",
+          )
+
+          if redact:
+              org_value = "[REDACTED]"
+              run_url_value: str | None = None
+              text = f"[Copilot Usage Alert] Empty phase report ({days}d): {reason}"
+          else:
+              org_value = os.environ["ORG_NAME"]
+              run_url_value = os.environ["RUN_URL"]
+              text = (
+                  f"[Copilot Usage Alert] Empty phase report for {org_value} "
+                  f"({days}d): {reason} Run: {run_url_value}"
+              )
+
+          payload: dict[str, object] = {
+              "text": text,
+              "org": org_value,
+              "days": days,
+              "reason": reason,
+              "redacted": redact,
+          }
+          if run_url_value is not None:
+              payload["run_url"] = run_url_value
+
+          req = urllib.request.Request(
+              url,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={"Content-Type": "application/json"},
+              method="POST",
+          )
+          with urllib.request.urlopen(req, timeout=15) as resp:
+              if resp.status >= 400:
+                  raise RuntimeError(f"Webhook returned HTTP {resp.status}")
+              print(f"Sent empty-report webhook notification (HTTP {resp.status}).")
+          PY
+
+3. ข้อควรเช็ก
+ * Default สำหรับ repo สาธารณะ: หากย้าย workflow นี้ไปใช้ใน repo ที่เปิดให้คนนอกเห็น log หรือตั้งค่า webhook ที่ส่งข้ามขอบเขต แนะนำให้ตั้งค่าเริ่มต้นเป็น true หรือบังคับ redact = True ในรอบ schedule
+ * การตรวจสอบฝั่งผู้รับ: เมื่อเปิด redact แล้ว run_url จะไม่ถูกส่งใน payload (และ org จะเป็น "[REDACTED]") จึงควรใช้ redacted: true แยก routing ในตัวรับ webhook แทนการอ้างอิงชื่อ org
 

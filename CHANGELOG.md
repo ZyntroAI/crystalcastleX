@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #140: Update logging.yml (@zyntromedia)
+- Merge commit: `6a1f0b7922c7929de0aa97c508a10a6d517182ac`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

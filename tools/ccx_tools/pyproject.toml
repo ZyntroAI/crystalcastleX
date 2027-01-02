@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ccx-tools"
+version = "0.1.0"
+description = "Unified CLI for filesystem, Obsidian Markdown, API probe, CSV, secret scan, and cleanup utilities"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+ccx-tools = "ccx_tools.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

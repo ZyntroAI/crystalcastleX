@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #148: Add configuration validation workflow (@zyntromedia)
+- Merge commit: `1b6d7cee79dcdd944723a97a8fe736213f8f789b`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

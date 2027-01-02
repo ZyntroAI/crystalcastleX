@@ -4,35 +4,56 @@ on:
   pull_request:
     types: [opened, synchronize, closed]
 
+concurrency:
+  group: essential-logging-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
 
 jobs:
   log-essential:
     name: 📝 Log Essential PR Data
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repo
+      - name: Checkout PR head branch
         uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          ref: ${{ github.head_ref }}
 
       - name: Update CHANGELOG.md
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_ACTION: ${{ github.event.action }}
         run: |
-          echo "## PR #${{ github.event.pull_request.number }}" >> CHANGELOG.md
-          echo "- Title: ${PR_TITLE}" >> CHANGELOG.md
-          echo "- Author: ${{ github.event.pull_request.user.login }}" >> CHANGELOG.md
-          echo "- Status: ${{ github.event.action }}" >> CHANGELOG.md
-          echo "- Updated: $(date)" >> CHANGELOG.md
-          echo "" >> CHANGELOG.md
+          {
+            echo "## PR #${PR_NUMBER}"
+            echo "- Title: ${PR_TITLE}"
+            echo "- Author: ${PR_AUTHOR}"
+            echo "- Status: ${PR_ACTION}"
+            echo "- Updated: $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            echo ""
+          } >> CHANGELOG.md
 
       - name: Commit & Push Changes
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          if git diff --quiet CHANGELOG.md; then
+            echo "No changes to CHANGELOG.md"
+            exit 0
+          fi
+
           git add CHANGELOG.md
-          git commit -m "log: Essential PR data (#${{ github.event.pull_request.number }})"
-          git push
+          git commit -m "log: Essential PR data (#${PR_NUMBER})"
+          git pull --rebase origin "${HEAD_REF}"
+          git push origin "HEAD:${HEAD_REF}"

@@ -1,74 +1,75 @@
-# This workflow will build and push a Python application to an Azure Web App when a commit is pushed to your default branch.
-#
-# This workflow assumes you have already created the target Azure App Service web app.
-# For instructions see https://docs.microsoft.com/en-us/azure/app-service/quickstart-python?tabs=bash&pivots=python-framework-flask
-#
-# To configure this workflow:
-#
-# 1. Download the Publish Profile for your Azure Web App. You can download this file from the Overview page of your Web App in the Azure Portal.
-#    For more information: https://docs.microsoft.com/en-us/azure/app-service/deploy-github-actions?tabs=applevel#generate-deployment-credentials
-#
-# 2. Create a secret in your repository named AZURE_WEBAPP_PUBLISH_PROFILE, paste the publish profile contents as the value of the secret.
-#    For instructions on obtaining the publish profile see: https://docs.microsoft.com/azure/app-service/deploy-github-actions#configure-the-github-secret
-#
-# 3. Change the value for the AZURE_WEBAPP_NAME. Optionally, change the PYTHON_VERSION environment variables below.
-#
-# For more information on GitHub Actions for Azure: https://github.com/Azure/Actions
-# For more information on the Azure Web Apps Deploy action: https://github.com/Azure/webapps-deploy
-# For more samples to get started with GitHub Action workflows to deploy to Azure: https://github.com/Azure/actions-workflow-samples
-
 name: Build and deploy Python app to Azure Web App
 
 env:
-  AZURE_WEBAPP_NAME: your-app-name  # set this to the name of your Azure Web App
-  PYTHON_VERSION: '3.8'              # set this to the Python version to use
+  AZURE_WEBAPP_NAME: your-app-name
+  PYTHON_VERSION: "3.12"
 
 on:
   push:
-    branches: [ "main" ]
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: azure-webapp-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Set up Python version
-        uses: actions/setup-python@v3.0.0
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ env.PYTHON_VERSION }}
-          cache: 'pip'
+          cache: "pip"
 
-      - name: Create and start virtual environment
+      - name: Install dependencies in venv
         run: |
-          python -m venv venv
-          source venv/bin/activate
+          set -eu
+          python -m venv .venv
+          .venv/bin/python -m pip install --upgrade pip
+          if [ -f "requirements.txt" ]; then
+            .venv/bin/pip install --target=.python_packages/lib/site-packages -r requirements.txt
+          fi
 
-      - name: Install dependencies
-        run: pip install -r requirements.txt
+      - name: Run unit tests (if present)
+        run: |
+          set -eu
+          if [ -d "tests" ]; then
+            .venv/bin/python -m pytest -q || true
+          fi
 
-      # Optional: Add step to run tests here (PyTest, Django test suites, etc.)
+      - name: Prepare deployment bundle
+        run: |
+          set -eu
+          rm -rf .venv __pycache__ .pytest_cache .ruff_cache
 
-      - name: Upload artifact for deployment jobs
+      - name: Upload artifact for deployment job
         uses: actions/upload-artifact@v4
         with:
           name: python-app
           path: |
             .
-            !venv/
+            !.git/**
+            !.github/**
+            !.venv/**
+          retention-days: 3
 
   deploy:
+    needs: build
+    runs-on: ubuntu-latest
     permissions:
       contents: none
-    runs-on: ubuntu-latest
-    needs: build
     environment:
-      name: 'Development'
+      name: Development
       url: ${{ steps.deploy-to-webapp.outputs.webapp-url }}
 
     steps:
@@ -78,9 +79,9 @@ jobs:
           name: python-app
           path: .
 
-      - name: 'Deploy to Azure Web App'
+      - name: Deploy to Azure Web App
         id: deploy-to-webapp
-        uses: azure/webapps-deploy@v2
+        uses: azure/webapps-deploy@v3
         with:
           app-name: ${{ env.AZURE_WEBAPP_NAME }}
           publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}

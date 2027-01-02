@@ -1,0 +1,83 @@
+name: Playwright Smoke Test
+
+on:
+  pull_request:
+    paths:
+      - "Frontend/**"
+      - ".github/workflows/playwright-smoke.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: playwright-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-playwright-smoke:
+    name: Frontend Playwright Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: Frontend
+
+    env:
+      CI: "true"
+      NEXT_PUBLIC_API_BASE: "http://127.0.0.1:8123"
+      NEXT_PUBLIC_USE_MOCK: "false"
+      PLAYWRIGHT_BASE_URL: "http://127.0.0.1:3000"
+      PLAYWRIGHT_SKIP_WEBSERVER: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: Frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck & Lint
+        run: |
+          npx tsc --noEmit
+          npm run lint
+
+      - name: Build Next.js production bundle
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Start Next.js server & run Playwright smoke tests
+        run: |
+          npx next start --hostname 127.0.0.1 --port 3000 >/tmp/next-server.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000 >/dev/null 2>&1; then
+              break
+            fi
+            if [ "$i" -eq 30 ]; then
+              cat /tmp/next-server.log || true
+              exit 1
+            fi
+            sleep 1
+          done
+
+          npx playwright test --reporter=list,html
+
+      - name: Upload Playwright trace & report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-artifacts-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: ignore
+          path: |
+            Frontend/test-results/
+            Frontend/playwright-report/

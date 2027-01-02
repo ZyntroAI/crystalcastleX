@@ -369,3 +369,49 @@ export async function manageTrivyIgnoreIssue({
   return { action: "created", issueNumber: created.data.number };
 }
 
+  it("truncates oversized reports at maxReportChars and appends truncation note", async () => {
+    const { github, calls } = createMockGitHub();
+    const line = "::error::CVE-2026-99999 expired\n";
+    const oversizedReport = `\n  ${line.repeat(200)}  `;
+    const maxReportChars = 250;
+
+    const result = await manageTrivyIgnoreIssue({
+      github,
+      repoContext: REPO_CONTEXT,
+      mode: "sync",
+      report: oversizedReport,
+      maxReportChars,
+      exitCode: "1",
+      runNumber: 53,
+    });
+
+    assert.deepEqual(result, { action: "created", issueNumber: 1 });
+    assert.equal(calls.created.length, 1);
+
+    const body = calls.created[0].body;
+    const match = body.match(/```text\n([\s\S]*?)\n```/);
+    assert.ok(match, "fenced report block should exist");
+
+    const fencedContent = match[1];
+    assert.ok(fencedContent.includes("... [truncated "));
+    assert.ok(fencedContent.length <= maxReportChars + 80);
+    assert.match(body, new RegExp(`Note: Report exceeded ${maxReportChars} characters`));
+  });
+
+  it("falls back to default maxReportChars when given non-positive or invalid values", async () => {
+    const { github, calls } = createMockGitHub();
+    const oversizedReport = "x".repeat(4500);
+
+    await manageTrivyIgnoreIssue({
+      github,
+      repoContext: REPO_CONTEXT,
+      mode: "sync",
+      report: oversizedReport,
+      maxReportChars: 0,
+      exitCode: "0",
+      runNumber: 54,
+    });
+
+    const body = calls.created[0].body;
+    assert.match(body, /Note: Report exceeded 4000 characters/);
+  });

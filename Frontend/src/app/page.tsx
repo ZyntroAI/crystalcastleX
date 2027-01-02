@@ -1,3 +1,5 @@
+รวมทั้ง 3 ก้อน (api.ts, HealthBadge, RagWorkbench, EvidencePanel, RoomsPanel) เข้า Frontend/src/app/page.tsx พร้อมเช็กลิสต์ตรวจ lint, typecheck และ build ครับ
+1. Frontend/src/app/page.tsx
 import { HealthBadge } from "@/components/HealthBadge";
 import { RagWorkbench } from "@/components/RagWorkbench";
 import { EvidencePanel } from "@/components/EvidencePanel";
@@ -34,3 +36,19 @@ export default function HomePage() {
     </main>
   );
 }
+
+2. ตรวจ lint, typecheck และ build (รันในโฟลเดอร์ Frontend/)
+# 1. TypeScript strict check
+npx tsc --noEmit
+
+# 2. ESLint (ตรวจโค้ดและ security rules)
+npm run lint
+
+# 3. Production build
+npm run build
+
+3. เช็กลิสต์ก่อนขึ้น PR / Deploy
+ * Alias @/: ตรวจว่า tsconfig.json มี "@/*": ["./src/*"] (หรือปรับ import path ให้ตรงโครงสร้างจริง)
+ * Backend pairing: เปิด FastAPI ที่ [http://127.0.0.1:8123](http://127.0.0.1:8123) (หรือตั้ง NEXT_PUBLIC_API_BASE ให้ชี้ไปที่ host/proxy ที่ถูกต้อง) แล้วลอง ingest/search, add evidence และ create room
+ * Security: ยืนยันว่าไม่มี NEXT_PUBLIC_C0_GATE_TOKEN หรือ secret ใดๆ ใน .env / bundle
+ถ้าอยากเพิ่ม Helping Tools Panel (shrink / eslint / gitignore) หรือทำ Next.js route proxy สำหรับ /api/c0 ต่อ แจ้งได้เลยครับ

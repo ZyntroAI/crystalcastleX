@@ -1,0 +1,117 @@
+name: TrivyIgnore Expiry Alert
+
+on:
+  schedule:
+    # ทุกวันจันทร์ 09:00 น. (เวลาไทย UTC+7 = 02:00 UTC)
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      warn_days:
+        description: "Warn window in days"
+        required: false
+        default: "14"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: trivyignore-expiry-alert
+  cancel-in-progress: true
+
+jobs:
+  check-and-notify:
+    name: Check .trivyignore & Manage Alert Issue
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run expiry check (capture output)
+        id: expiry
+        run: |
+          set +e
+          WARN_DAYS="${{ inputs.warn_days || '14' }}"
+          OUTPUT="$(python3 scripts/check-trivyignore-expiry.py --file .trivyignore --warn-days "${WARN_DAYS}" 2>&1)"
+          EXIT_CODE=$?
+          set -e
+
+          printf '%s\n' "$OUTPUT"
+
+          HAS_ALERTS="false"
+          if [ "$EXIT_CODE" -ne 0 ] \vert{}\vert{} printf '\%s\n' "$OUTPUT" | grep -q '^::warning::'; then
+            HAS_ALERTS="true"
+          fi
+
+          {
+            echo "has_alerts=${HAS_ALERTS}"
+            echo "exit_code=${EXIT_CODE}"
+            echo "report<<EOF"
+            printf '%s\n' "$OUTPUT" | head -n 50
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Create or update GitHub Issue
+        if: steps.expiry.outputs.has_alerts == 'true'
+        uses: actions/github-script@v7
+        with:
+          retries: 3
+          script: |
+            const { owner, repo } = context.repo;
+            const marker = "<!-- trivyignore-expiry-alert -->";
+            const issueTitle = "Security: .trivyignore entries expiring or expired";
+            const report = `${{ toJSON(steps.expiry.outputs.report) }}`;
+            const exitCode = `${{ steps.expiry.outputs.exit_code }}`;
+            const statusLabel = exitCode !== "0" ? "EXPIRED / INVALID" : "EXPIRING SOON";
+
+            const body = [
+              marker,
+              `## ${statusLabel} — \`.trivyignore\` Expiry Report`,
+              "",
+              `Checked on workflow run: [Run #${context.runNumber}](${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId})`,
+              "",
+              "```text",
+              report.trim(),
+              "```",
+              "",
+              "### Action Required",
+              "- Upgrade affected dependencies (`pnpm` / `pip`) or fix misconfigurations.",
+              "- Remove expired entries or extend `exp:YYYY-MM-DD` with a documented rationale.",
+            ].join("\n");
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: "open",
+              labels: "security",
+              per_page: 100,
+            });
+
+            const existing = openIssues.find(
+              (issue) => !issue.pull_request && (issue.body || "").includes(marker)
+            );
+
+            if (existing) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.number,
+                title: issueTitle,
+                body,
+              });
+              console.log(`Updated existing issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title: issueTitle,
+                body,
+                labels: ["security", "maintenance"],
+              });
+              console.log(`Created issue #${created.data.number}`);
+            }

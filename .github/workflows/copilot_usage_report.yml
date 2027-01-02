@@ -1,0 +1,71 @@
+name: Copilot Usage Report
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      org:
+        description: "GitHub organization name"
+        required: false
+        default: "Zyntro-Media-AI"
+        type: string
+      days:
+        description: "Lookback window in days"
+        required: false
+        default: "28"
+        type: string
+      formats:
+        description: "Space-separated export formats (csv parquet)"
+        required: false
+        default: "csv parquet"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "copilot-usage-report"
+  cancel-in-progress: false
+
+jobs:
+  generate-report:
+    name: Generate & Upload Copilot Usage Report
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install requests pandas pyarrow urllib3
+
+      - name: Run Copilot usage report
+        id: report
+        env:
+          GITHUB_TOKEN: ${{ secrets.COPILOT_METRICS_TOKEN }}
+          GITHUB_ORG: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          DAYS: ${{ inputs.days || '28' }}
+          FORMATS: ${{ inputs.formats || 'csv parquet' }}
+        run: |
+          set -euo pipefail
+          out_dir="artifacts/copilot-usage"
+          python3 scripts/copilot_usage.py \
+            --org "$GITHUB_ORG" \
+            --days "$DAYS" \
+            --output-dir "$out_dir" \
+            --formats $FORMATS \
+            --csv-encoding utf-8-sig
+          echo "out_dir=$out_dir" >> "$GITHUB_OUTPUT"
+
+      - name: Upload report artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-usage-report-${{ github.run_id }}
+          path: ${{ steps.report.outputs.out_dir }}/
+          retention-days: 30

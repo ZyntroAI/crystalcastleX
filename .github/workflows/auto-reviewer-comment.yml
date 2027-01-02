@@ -1,0 +1,68 @@
+name: Auto Reviewer Comment (Workflow Syntax Error)
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/*.yml"
+      - ".github/workflows/*.yaml"
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: workflow-syntax-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  syntax-check:
+    runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.fork != true
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Scan Workflow Files for Syntax Error
+        id: scan
+        run: |
+          set -eu
+          SELF_FILE="${GITHUB_WORKFLOW_REF#*/}"
+          SELF_FILE="${SELF_FILE%@*}"
+          matches="$(
+            grep -rnE --exclude-dir=.git 'if!' .github/workflows/ \
+              | grep -vF "${SELF_FILE}:" \
+              || true
+          )"
+          if [ -n "$matches" ]; then
+            echo "error_found=true" >> "$GITHUB_ENV"
+            {
+              echo "MATCHES<<EOF"
+              printf '%s\n' "$matches" | head -n 20
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "error_found=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Post Reviewer Comment
+        if: env.error_found == 'true'
+        uses: peter-evans/create-or-update-comment@v4
+        with:
+          issue-number: ${{ github.event.pull_request.number }}
+          edit-mode: replace
+          body: |
+            <!-- workflow-syntax-error-bot -->
+            ## 🛑 Workflow Syntax Error Detected
+            Reviewer Bot found `if!` in workflow YAML files:
+
+            ```text
+            ${{ steps.scan.outputs.MATCHES }}
+            ```
+
+            ### 🇹🇭 ภาษาไทย
+            - แก้ไขเป็น `if ! <command>;` (ต้องมีช่องว่างระหว่าง `if` และ `!`)
+            - ตรวจสอบขั้นตอน shell script อื่น ๆ รวมถึงรัน `actionlint` ใน CI
+
+            ### 🇬🇧 English
+            - Replace `if!` with `if ! <command>;` (a space between `if` and `!` is required)
+            - Review surrounding shell steps and validate workflows with `actionlint`

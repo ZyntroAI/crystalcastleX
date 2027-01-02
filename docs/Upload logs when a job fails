@@ -1,0 +1,171 @@
+Upload logs when a job fails
+
+Capture output to a file during the step, then upload it with `if: failure()`. The upload step still runs after an earlier step fails, which makes failed-job logs available as a downloadable artifact.[1]
+
+## Upload a Test Log on Failure
+
+```yaml
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Run tests
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test.log
+
+      - name: Upload test log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: test.log
+          if-no-files-found: warn
+          retention-days: 7
+```
+
+`set -o pipefail` ensures the step fails when `npm test` fails, even though `tee` succeeds. Without it, the pipeline can report success.
+
+## Upload Multiple Log Files
+
+```yaml
+      - name: Upload failure logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-logs
+          path: |
+            test.log
+            logs/
+            coverage/
+            test-results/
+          if-no-files-found: warn
+```
+
+`if-no-files-found: warn` prevents the upload step from failing when an optional file wasn't produced.
+
+## Capture Both stdout and stderr
+
+```yaml
+      - name: Run build
+        run: |
+          set -o pipefail
+          npm run build > build.log 2>&1
+
+      - name: Upload build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+```
+
+This captures compiler errors, stack traces, and warnings in one file.
+
+## Use `always()` for Cancellation
+
+`if: failure()` does not run when the job is cancelled. To capture logs in more cases:
+
+```yaml
+      - name: Upload logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: job-logs
+          path: logs/
+```
+
+Use `always()` only if you also want artifacts after cancellation:
+
+```yaml
+        if: always()
+```
+
+## Separate Diagnostics Job
+
+```yaml
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Run tests
+        run: |
+          set -o pipefail
+          npm test 2>&1 | tee test.log
+
+      - name: Upload log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-log
+          path: test.log
+
+  report:
+    needs: test
+    if: failure()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-log
+
+      - name: Show failure tail
+        run: tail -n 100 test.log
+```
+
+This keeps the test job focused and gives a separate job for summarizing the failure.
+
+## Capture Playwright Traces and Screenshots
+
+```yaml
+      - name: Run E2E tests
+        run: npx playwright test
+
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure
+          path: |
+            test-results/
+            playwright-report/
+          if-no-files-found: warn
+          retention-days: 7
+```
+
+Playwright writes traces and screenshots to `test-results/` by default when configured with `trace: 'on-first-retry'` or `'retain-on-failure'`.
+
+## Add Context to the Log
+
+```yaml
+      - name: Record environment
+        if: failure()
+        run: |
+          {
+            echo "Commit: $GITHUB_SHA"
+            echo "Ref: $GITHUB_REF"
+            echo "Runner: $RUNNER_OS"
+            echo "Node: $(node --version)"
+            echo "npm: $(npm --version)"
+          } >> failure-context.txt
+
+      - name: Upload context
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: failure-context
+          path: failure-context.txt
+```
+
+## Common Mistakes
+
+- Uploading only on `success()`, which skips the artifact exactly when it's needed.
+- Forgetting `set -o pipefail` when using `tee`, causing a failed command to look successful.
+- Using `if: failure()` when the job was cancelled; use `!cancelled()` or `always()` if cancellation logs matter.
+- Uploading a path that only exists on success, without `if-no-files-found: warn`.
+- Uploading `.env` files or tokens; artifacts are visible to anyone who can read the repository's Actions runs.
+- Expecting the upload step to run after the job is cancelled with `failure()`; it won't.
+
+For your React pipeline, tee test and build output to log files, upload them with `if: failure()`, and include Playwright reports and coverage so failures are diagnosable without rerunning the job.
+
+การอ้างอิง:
+[1] Store and share data with workflow artifacts https://docs.github.com/en/actions/tutorials/store-and-share-data

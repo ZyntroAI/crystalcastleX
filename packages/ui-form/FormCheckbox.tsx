@@ -14,12 +14,12 @@ export function FormCheckbox<TFieldValues extends FieldValues = FieldValues>({
   const errorMessage = errors[name]?.message as string | undefined;
 
   return (
-    <div style={{ marginBottom: '1rem' }}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+    <div className="mb-4">
+      <label className="flex items-center gap-2">
         <input type="checkbox" {...register(name)} />
         {label}
       </label>
-      {errorMessage && <span style={{ color: 'red', fontSize: '0.85rem', display: 'block' }}>{errorMessage}</span>}
+      {errorMessage && <span className="block mt-1 text-red-500 text-sm">{errorMessage}</span>}
     </div>
   );
 }

@@ -335,3 +335,21 @@
 - Status: synchronize
 - Updated: 2027-01-02 01:36:08 UTC
 
+## PR #147
+- Title: Create Upload logs when a job fails
+- Author: zyntromedia
+- Status: opened
+- Updated: 2027-01-02 03:33:14 UTC
+
+## PR #147
+- Title: Create Upload logs when a job fails
+- Author: zyntromedia
+- Status: synchronize
+- Updated: 2027-01-02 03:34:10 UTC
+
+## PR #147
+- Title: Create Upload logs when a job fails
+- Author: zyntromedia
+- Status: synchronize
+- Updated: 2027-01-02 03:35:40 UTC
+

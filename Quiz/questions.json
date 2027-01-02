@@ -1,0 +1,14 @@
+[
+  {
+    "id": "q1",
+    "type": "multiple-choice",
+    "prompt": "What color is the sky?",
+    "options": ["Blue", "Green", "Red", "Yellow"],
+    "correct": [0],
+    "timeLimitSeconds": 30,
+    "metadata": {
+      "difficulty": "easy",
+      "tags": ["nature"]
+    }
+  }
+]

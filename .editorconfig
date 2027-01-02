@@ -1,35 +1,52 @@
+# CrystalCastleX - Official .editorconfig (2027)
+# Ref: https://editorconfig.org
 
-# CrystalCastle - Official .editorconfig Template (2026)
-# 
+root = true
 
-
-# --- เกณฑ์ฟอร์แมตพื้นฐานสำหรับทุกไฟล์ ---
+# --- เกณฑ์พื้นฐานสำหรับทุกไฟล์ ---
 [*]
-indent_style = space
-indent_size = 2
-end_of_line = lf
 charset = utf-8
-trim_trailing_whitespace = true
+end_of_line = lf
+indent_style = space
+indent_size = 2
 insert_final_newline = true
+trim_trailing_whitespace = true
 
-# --- สำหรับไฟล์ JavaScript, TypeScript และ JSON ---
-# ล็อกให้เป็นสเปซ 2 เคาะตามมาตรฐานของ eslint และ prettierrc ที่ระบบคุณใช้อยู่
-[*.{js,jsx,ts,tsx,json}]
+# --- JavaScript / TypeScript / Web ---
+[*.{js,jsx,ts,tsx,mjs,cjs}]
+indent_style = space
+indent_size = 2
+max_line_length = 100
+
+[*.{css,scss,html}]
 indent_style = space
 indent_size = 2
 
-# --- สำหรับไฟล์ Python (requirements-dev.txt และ สคริปต์อื่น ๆ) ---
-# เผื่อระบบคุณมีโมดูลหลังบ้านที่ใช้ Python แนะนำให้ล็อกไว้ที่ 4 เคาะตาม PEP 8
+# --- JSON / Config ---
+[*.{json,jsonc}]
+indent_style = space
+indent_size = 2
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.toml]
+indent_style = space
+indent_size = 2
+
+# --- Python (FastAPI / ccx-tools / scripts) ---
 [*.py]
 indent_style = space
 indent_size = 4
+max_line_length = 100
 
-# --- สำหรับไฟล์ Markdown (*.md) ---
-# เปิดข้อยกเว้นเรื่อง trailing_whitespace ไว้ เพราะใน Markdown การเคาะเว้นวรรคท้ายประโยค 2 ครั้งหมายถึงการขึ้นบรรทัดใหม่
+# --- Markdown & Obsidian Vault ---
 [*.md]
+max_line_length = off
 trim_trailing_whitespace = false
 
-# --- สำหรับไฟล์ Makefile หรือ Shell Script ---
+# --- Makefile / Shell / PowerShell ---
 [Makefile]
 indent_style = tab
 indent_size = 4
@@ -39,3 +56,16 @@ end_of_line = lf
 indent_style = space
 indent_size = 2
 
+[*.ps1]
+end_of_line = crlf
+indent_style = space
+indent_size = 4
+
+# --- Docker / Lockfiles ---
+[{Dockerfile,*.dockerfile}]
+indent_style = space
+indent_size = 4
+
+[{package-lock.json,pnpm-lock.yaml,yarn.lock,*.lock}]
+trim_trailing_whitespace = false
+insert_final_newline = true

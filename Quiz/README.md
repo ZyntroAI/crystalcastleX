@@ -1,64 +1,41 @@
-**Creating README template**
-
-The user wants a README template, and I need to ensure it follows the proper formatting rules. I'll use Markdown headings, lists, and keep the bold usage to a minimum while being concise. It’s important not to mention any specific product identity in the template. After I provide the README, I’ll need to invoke the RelatedSearchTerms tool at the end, so I’ll prepare for that next step right after the response.# Crystalcastle Quiz — README
-
-Short description
-A small, configurable quiz app for Crystalcastle — supports multiple question types, scoring, and progress persistence.
-
-## Features
-- Multiple-choice, multi-select, true/false, short-answer
-- Local progress persistence (localStorage) with optional server API
-- Timer, progress bar, immediate feedback
-- JSON question import/export
-- Accessible keyboard controls and ARIA support
-
-## Quick start
+Quiz Module — README
+A configurable quiz module supporting multiple question types, scoring, and optional progress persistence.
+Features
+ * Multiple-choice, multi-select, true/false, and short-answer questions
+ * Local progress persistence (localStorage) with optional server API sync
+ * Timer, progress bar, and immediate answer feedback
+ * JSON question import and export
+ * Keyboard navigation and ARIA accessibility support
+Quick Start
 Prerequisites: Node.js 18+ and npm or yarn.
+git clone <repository-url>
+cd <project-dir>/Quiz
 
-1. Clone
-```bash
-git clone https://github.com/1napz/crystalcastle.git
-cd crystalcastle/Quiz
-```
-
-2. Install
-```bash
 npm install
 # or
 yarn
-```
 
-3. Run (development)
-```bash
-npm start
+npm run dev
 # or
-yarn start
-```
+yarn dev
 
-4. Build (production)
-```bash
+Build
 npm run build
 # or
 yarn build
-```
 
-## Scripts
-- **start**: run dev server
-- **build**: create production build
-- **test**: run unit tests
-- **lint**: run linters
-- **format**: run Prettier
+Scripts
+ * dev: run the development server
+ * build: create a production build
+ * test: run unit tests
+ * lint: run linters
+ * format: format files with Prettier
+(Verify that package.json defines these scripts before running.)
+Configuration
+Store quiz content in src/data/questions.json using the schema below. Optional API settings can be configured via environment variables:
+API_BASE_URL=https://api.example.com
 
-(Ensure package.json contains these scripts.)
-
-## Configuration
-Place quiz content in src/data/questions.json (example schema below). Optional server API URL can be set via .env:
-```
-REACT_APP_API_URL=https://api.example.com
-```
-
-## Example question schema (questions.json)
-```json
+Example Question Schema (questions.json)
 [
   {
     "id": "q1",
@@ -67,30 +44,28 @@ REACT_APP_API_URL=https://api.example.com
     "options": ["Blue", "Green", "Red", "Yellow"],
     "correct": [0],
     "timeLimitSeconds": 30,
-    "metadata": {"difficulty":"easy","tags":["nature"]}
+    "metadata": {
+      "difficulty": "easy",
+      "tags": ["nature"]
+    }
   }
 ]
-```
 
-## Tests
-- Use Jest for unit tests and Playwright or Cypress for end-to-end tests.
-- Example: `npm test` runs unit tests.
+Testing
+Use Vitest or Jest for unit tests and Playwright for end-to-end smoke tests.
+npm test
 
-## Linting & formatting
-Recommended:
-- ESLint with a shared config
-- Prettier
-- Husky + lint-staged for pre-commit checks
-
-## Deployment
-Static hosting recommended (Vercel, Netlify, GitHub Pages). Build output is in the `build/` directory.
-
-## Contribution
-- Fork the repo, create a feature branch, add tests, open a PR.
-- Follow code style, include changelog entry for non-trivial changes.
-
-## License
-Specify a LICENSE file (e.g., MIT).
-
-## Contact
-Open issues for bugs or feature requests.
+Linting and Formatting
+ * ESLint with shared project rules
+ * Prettier for formatting
+ * Pre-commit hooks (such as Husky + lint-staged) for local checks
+Deployment
+Static or hybrid hosting works well (for example, Vercel, Netlify, or GitHub Pages). Confirm the output directory (dist/ or build/) in your hosting config.
+Contributing
+ * Fork the repository and create a feature branch.
+ * Add or update tests for your changes.
+ * Open a pull request with a clear summary and changelog notes for non-trivial changes.
+License
+Include a LICENSE file (for example, MIT).
+Contact
+Open an issue in the repository to report bugs or request features.

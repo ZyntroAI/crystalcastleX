@@ -1,0 +1,22 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ccx-secret-scan
+        name: Scan staged files for secrets (ccx-tools)
+        entry: ccx-tools secrets --strict
+        language: system
+        pass_filenames: true
+
+      - id: ccx-wikilinks-check
+        name: Check Obsidian wikilinks (ccx-tools)
+        entry: ccx-tools links --strict --vault .
+        language: system
+        files: \.md$
+        pass_filenames: false
+
+      - id: ccx-cache-dry-run
+        name: Check cache artifacts dry-run (ccx-tools)
+        entry: ccx-tools cleanup --root .
+        language: system
+        pass_filenames: false
+        stages: [manual]

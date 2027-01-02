@@ -3,78 +3,141 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>นโยบายความเป็นส่วนตัว - Crystal Castle</title>
-    <script src="https://cdn.tailwindcss.com"></script>
+    <title>นโยบายความเป็นส่วนตัว — Crystal Castle</title>
+    <meta name="description" content="นโยบายความเป็นส่วนตัวของ Crystal Castle — AI Video Studio รายละเอียดการเก็บ ใช้ คุ้มครอง และลบข้อมูล">
+    <meta name="robots" content="index, follow">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
-    <style>
-        body { font-family: 'Noto Sans Thai', system-ui, sans-serif; }
-    </style>
+    <script src="https://cdn.tailwindcss.com"></script>
     <script src="/speed-insights.js" defer></script>
+    <style>
+        body {
+            font-family: 'Noto Sans Thai', system-ui, -apple-system, sans-serif;
+        }
+        @media print {
+            body { background: #ffffff !important; }
+            .no-print { display: none !important; }
+            .print-card { box-shadow: none !important; padding: 0 !important; }
+        }
+    </style>
 </head>
-<body class="bg-gray-50 text-gray-800">
-    <div class="max-w-3xl mx-auto px-4 py-12">
-        <div class="bg-white rounded-2xl shadow-sm p-8">
-            <h1 class="text-3xl font-bold text-center mb-2">นโยบายความเป็นส่วนตัว</h1>
-            <p class="text-center text-gray-500 text-sm mb-8">Privacy Policy — Crystal Castle</p>
-            <p class="text-center text-sm text-gray-400 mb-8">อัปเดตล่าสุด: 23 เมษายน 2026</p>
+<body class="bg-slate-50 text-slate-800 antialiased">
+    <main class="max-w-3xl mx-auto px-4 py-10 sm:py-14">
+        <article class="print-card bg-white rounded-2xl shadow-sm ring-1 ring-slate-200/80 p-6 sm:p-10">
+            <header class="text-center border-b border-slate-100 pb-7 mb-7">
+                <p class="text-xs font-medium uppercase tracking-wider text-purple-600 mb-2">
+                    Crystal Castle — AI Video Studio
+                </p>
+                <h1 class="text-2xl sm:text-3xl font-bold text-slate-900">นโยบายความเป็นส่วนตัว</h1>
+                <p class="text-sm text-slate-500 mt-1">Privacy Policy</p>
+                <p class="text-xs sm:text-sm text-slate-500 mt-4">
+                    อัปเดตล่าสุด: <time datetime="2027-01-02">2 มกราคม 2027</time>
+                </p>
+            </header>
 
-            <div class="space-y-6">
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">1. การเก็บข้อมูล</h2>
-                    <p class="text-gray-600 leading-relaxed">เราจะเก็บข้อมูลที่จำเป็นต่อการให้บริการ เช่น:</p>
-                    <ul class="list-disc pl-6 mt-2 text-gray-600 space-y-1">
-                        <li>อีเมลที่ใช้เข้าสู่ระบบ (Magic Link)</li>
-                        <li>Prompt และรูปภาพที่คุณอัปโหลดเพื่อสร้างวิดีโอ</li>
-                        <li>ผลลัพธ์วิดีโอที่สร้างขึ้น</li>
+            <nav aria-label="สารบัญนโยบายความเป็นส่วนตัว" class="no-print bg-slate-50 rounded-xl p-4 mb-8 text-sm">
+                <p class="font-semibold text-slate-700 mb-2">สารบัญ</p>
+                <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-purple-700">
+                    <a href="#sec-1" class="hover:underline">1. การเก็บข้อมูล</a>
+                    <a href="#sec-2" class="hover:underline">2. การใช้ข้อมูล</a>
+                    <a href="#sec-3" class="hover:underline">3. ผู้ให้บริการและการเปิดเผย</a>
+                    <a href="#sec-4" class="hover:underline">4. การเก็บรักษาและความปลอดภัย</a>
+                    <a href="#sec-5" class="hover:underline">5. สิทธิของเจ้าของข้อมูล</a>
+                    <a href="#sec-6" class="hover:underline">6. คุกกี้และ telemetry</a>
+                    <a href="#sec-7" class="hover:underline">7. การเปลี่ยนแปลงนโยบาย</a>
+                    <a href="#sec-8" class="hover:underline">8. ติดต่อเรา</a>
+                </div>
+            </nav>
+
+            <div class="space-y-7 text-sm sm:text-base">
+                <section id="sec-1" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">1. การเก็บข้อมูล</h2>
+                    <p class="text-slate-600 leading-relaxed">เราเก็บข้อมูลเท่าที่จำเป็นต่อการให้บริการและรักษาความปลอดภัยของระบบ ได้แก่:</p>
+                    <ul class="list-disc pl-6 mt-2.5 text-slate-600 space-y-1.5">
+                        <li>ข้อมูลบัญชีและการยืนยันตัวตน เช่น อีเมลที่ใช้เข้าสู่ระบบ (Magic Link)</li>
+                        <li>เนื้อหาที่คุณส่งเข้าสู่ระบบ เช่น Prompt รูปภาพ หรือไฟล์อ้างอิงสำหรับสร้างวิดีโอ</li>
+                        <li>ผลลัพธ์วิดีโอและ metadata ของงานที่สร้างขึ้น</li>
+                        <li>ข้อมูลทางเทคนิคพื้นฐาน เช่น log ข้อผิดพลาด เวลาตอบสนอง และสถานะการประมวลผล</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">2. การใช้ข้อมูล</h2>
-                    <p class="text-gray-600 leading-relaxed">ข้อมูลที่เก็บจะถูกใช้เพื่อ:</p>
-                    <ul class="list-disc pl-6 mt-2 text-gray-600 space-y-1">
-                        <li>ให้บริการสร้างวิดีโอด้วย AI</li>
-                        <li>ปรับปรุงคุณภาพและประสิทธิภาพของระบบ</li>
-                        <li>ป้องกันการใช้งานที่ผิดวัตถุประสงค์</li>
+                <section id="sec-2" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">2. การใช้ข้อมูล</h2>
+                    <p class="text-slate-600 leading-relaxed">ข้อมูลที่เก็บรวบรวมถูกนำไปใช้เพื่อ:</p>
+                    <ul class="list-disc pl-6 mt-2.5 text-slate-600 space-y-1.5">
+                        <li>ประมวลผลคำขอและส่งมอบวิดีโอ AI ตามที่คุณสั่งการ</li>
+                        <li>ตรวจสอบเสถียรภาพ ความเร็ว และคุณภาพของระบบ</li>
+                        <li>ตรวจจับและป้องกันการใช้งานที่ละเมิดเงื่อนไข ความปลอดภัย หรือกฎหมาย</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">3. การเปิดเผยข้อมูล</h2>
-                    <p class="text-gray-600 leading-relaxed">เราจะไม่ขายหรือเปิดเผยข้อมูลส่วนตัวของคุณแก่บุคคลที่สาม ยกเว้นกรณีที่:</p>
-                    <ul class="list-disc pl-6 mt-2 text-gray-600 space-y-1">
-                        <li>จำเป็นตามกฎหมาย</li>
-                        <li>เพื่อป้องกันการละเมิดหรือการใช้งานที่ผิดกฎหมาย</li>
+                <section id="sec-3" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">3. ผู้ให้บริการภายนอกและการเปิดเผยข้อมูล</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        เราจะไม่ขายข้อมูลส่วนบุคคลของคุณ อาจมีการส่งต่อข้อมูลเฉพาะเท่าที่จำเป็นให้แก่ผู้ให้บริการโครงสร้างพื้นฐาน
+                        (เช่น โฮสติ้ง ที่เก็บไฟล์ โมเดล AI หรือระบบวัดประสิทธิภาพ) ภายใต้ข้อตกลงรักษาความลับ หรือเมื่อกฎหมายกำหนด
+                    </p>
+                </section>
+
+                <section id="sec-4" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">4. การเก็บรักษาและความปลอดภัย</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        เราใช้มาตรการทางเทคนิคและการบริหารจัดการที่เหมาะสมเพื่อคุ้มครองข้อมูลจากการเข้าถึงหรือแก้ไขโดยไม่ได้รับอนุญาต
+                        และเก็บรักษาข้อมูลไว้เท่าที่จำเป็นต่อวัตถุประสงค์ของบริการหรือตามข้อกำหนดทางกฎหมาย
+                    </p>
+                </section>
+
+                <section id="sec-5" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">5. สิทธิของเจ้าของข้อมูล</h2>
+                    <p class="text-slate-600 leading-relaxed">คุณสามารถติดต่อเราเพื่อขอใช้สิทธิ์ตามกฎหมายคุ้มครองข้อมูลส่วนบุคคลที่เกี่ยวข้อง เช่น:</p>
+                    <ul class="list-disc pl-6 mt-2.5 text-slate-600 space-y-1.5">
+                        <li>ขอเข้าถึงหรือรับสำเนาข้อมูลของตนเอง</li>
+                        <li>ขอแก้ไขข้อมูลที่ไม่ถูกต้องหรือไม่สมบูรณ์</li>
+                        <li>ขอลบหรือทำลายข้อมูล/ไฟล์งาน (ยกเว้นส่วนที่ต้องเก็บตามกฎหมาย)</li>
+                        <li>คัดค้านหรือเพิกถอนความยินยอมในส่วนที่อ้างอิงความยินยอม</li>
                     </ul>
                 </section>
 
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">4. การเก็บรักษาข้อมูล</h2>
-                    <p class="text-gray-600 leading-relaxed">ข้อมูลจะถูกเก็บรักษาในระบบที่มีมาตรการความปลอดภัย และคุณสามารถขอลบข้อมูลได้โดยติดต่อเรา</p>
+                <section id="sec-6" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">6. คุกกี้และการวัดประสิทธิภาพ</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        เว็บไซต์อาจใช้คุกกี้หรือ local storage ที่จำเป็นต่อเซสชัน รวมถึงสคริปต์วัดประสิทธิภาพหน้าเว็บ
+                        (<code class="text-xs bg-slate-100 px-1.5 py-0.5 rounded">/speed-insights.js</code>)
+                        คุณสามารถจัดการหรือบล็อกคุกกี้ได้จากการตั้งค่าเบราว์เซอร์
+                    </p>
                 </section>
 
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">5. คุกกี้และการติดตาม</h2>
-                    <p class="text-gray-600 leading-relaxed">เว็บไซต์อาจใช้คุกกี้เพื่อปรับปรุงประสบการณ์การใช้งาน คุณสามารถปิดการใช้งานคุกกี้ได้จากการตั้งค่าเบราว์เซอร์</p>
+                <section id="sec-7" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">7. การเปลี่ยนแปลงนโยบาย</h2>
+                    <p class="text-slate-600 leading-relaxed">
+                        เราอาจปรับปรุงนโยบายนี้เป็นระยะเพื่อให้สอดคล้องกับระบบหรือกฎหมาย โดยจะอัปเดตวันที่ด้านบนของหน้านี้เมื่อมีการแก้ไข
+                    </p>
                 </section>
 
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">6. การเปลี่ยนแปลงนโยบาย</h2>
-                    <p class="text-gray-600 leading-relaxed">เราขอสงวนสิทธิ์ในการปรับปรุงหรือแก้ไขนโยบายนี้ โดยจะประกาศการเปลี่ยนแปลงบนเว็บไซต์</p>
-                </section>
-
-                <section>
-                    <h2 class="text-xl font-semibold mb-3">7. ติดต่อเรา</h2>
-                    <p class="text-gray-600 leading-relaxed">หากมีคำถามเกี่ยวกับนโยบายความเป็นส่วนตัว กรุณาติดต่อ:</p>
-                    <p class="mt-2"><strong>อีเมล:</strong> <a href="mailto:nobizzmaru@gmail.com" class="text-purple-600 hover:underline">nobizzmaru@gmail.com</a></p>
+                <section id="sec-8" class="scroll-mt-6">
+                    <h2 class="text-lg sm:text-xl font-semibold text-slate-900 mb-2.5">8. ติดต่อเรา</h2>
+                    <p class="text-slate-600 leading-relaxed">หากมีคำถามหรือคำขอลบข้อมูล กรุณาติดต่อ:</p>
+                    <p class="mt-2.5 text-slate-700">
+                        <strong>อีเมล:</strong>
+                        <a href="mailto:nobizzmaru@gmail.com" class="text-purple-700 font-medium hover:underline">
+                            nobizzmaru@gmail.com
+                        </a>
+                    </p>
                 </section>
             </div>
 
-            <div class="mt-8 pt-6 border-t text-center text-sm text-gray-400">
+            <footer class="mt-10 pt-6 border-t border-slate-200 text-center text-xs sm:text-sm text-slate-500">
                 <p>Crystal Castle — AI Video Studio</p>
-                <p class="mt-1"><a href="/" class="text-purple-500 hover:underline">กลับหน้าแรก</a> | <a href="/terms.html" class="text-purple-500 hover:underline">เงื่อนไขการให้บริการ</a></p>
-            </div>
-        </div>
-    </div>
+                <div class="no-print mt-2 flex items-center justify-center gap-3">
+                    <a href="/" class="text-purple-700 hover:underline">กลับหน้าแรก</a>
+                    <span aria-hidden="true">|</span>
+                    <a href="/terms.html" class="text-purple-700 hover:underline">เงื่อนไขการให้บริการ</a>
+                    <span aria-hidden="true">|</span>
+                    <button type="button" onclick="window.print()" class="text-purple-700 hover:underline">พิมพ์หน้านี้</button>
+                </div>
+            </footer>
+        </article>
+    </main>
 </body>
 </html>

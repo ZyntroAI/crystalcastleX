@@ -23,3 +23,64 @@ if [ $? -ne 0 ]; then
 fi
 
 echo "✅ Checklist passed. Proceeding with commit..."
+
+สคริปต์นี้วางโครง hook ได้ตรงกับ Conventional Commits และ lint/test gate ของ crystalcastleX แล้ว แต่มีจุดที่พังหรือเสี่ยงใน git hook จริงหลายจุด:
+จุดที่ควรแก้
+ * Hook timing & COMMIT_EDITMSG: ถ้าใช้เป็น pre-commit, ไฟล์ COMMIT_EDITMSG ยังเป็นของ commit ก่อนหน้า (หรือยังไม่มีตอน commit แรก) — ควรแยกตรวจ commit message ไปไว้ใน commit-msg hook ที่รับ $1 โดยตรง
+ * Staged vs working tree: grep -r "API_KEY" . สแกนทั้งโฟลเดอร์ (รวม untracked/build/cache และตัวสคริปต์เองถ้าอยู่ใน repo) แทนที่จะสแกนเฉพาะ staged diff (git diff --cached)
+ * Strict shell & excludes: ควรใส่ set -u (และคุม exit code เองเมื่อต้องการพิมพ์ข้อความแจ้งเตือน) พร้อมกัน .git, node_modules, .venv
+ * Frontend path & optional test: ถ้า repo มี Frontend/ ให้รันในโฟลเดอร์ที่ถูก และรองรับกรณี npm run test ยังไม่มีหรือใช้ vitest run
+ฉบับปรับปรุง (แยกเป็น 2 hook หรือใช้ร่วมกันได้)
+1. pre-commit (ตรวจ staged secrets + lint + test)
+#!/bin/sh
+set -u
+
+echo "Running Zyntro AI Studio pre-commit checklist..."
+
+# 1. ตรวจเฉพาะ staged diff (ไม่รวม binary / lockfile / ตัว hook)
+staged_diff=$(git diff --cached --unified=0 -- . ':!*.lock' ':!package-lock.json' ':!.pre-commit*' ':!*.png' ':!*.jpg' ':!*.jpeg')
+if printf '%s\n' "$staged_diff" | grep -E '^\+[^+]' | grep -Eq '(API_KEY|SECRET_KEY|PRIVATE_KEY|gh[porsu]_[A-Za-z0-9]{20,})'; then
+  echo "Found potential secret in staged changes. Remove sensitive data before commit."
+  exit 1
+fi
+
+# 2. รัน lint และ test ใน Frontend (ถ้ามี package.json)
+if [ -f "Frontend/package.json" ]; then
+  if ! (cd Frontend && npm run lint && npx vitest run); then
+    echo "Frontend lint/test failed. Fix issues before commit."
+    exit 1
+  fi
+elif [ -f "package.json" ]; then
+  if ! npm run lint && npm test -- --run; then
+    echo "Lint/test failed. Fix issues before commit."
+    exit 1
+  fi
+fi
+
+echo "Pre-commit checklist passed."
+
+2. commit-msg (ตรวจ Conventional Commits จาก $1)
+#!/bin/sh
+set -u
+
+commit_msg_file="${1:-$(git rev-parse --git-dir)/COMMIT_EDITMSG}"
+if [ ! -f "$commit_msg_file" ]; then
+  echo "Commit message file not found."
+  exit 1
+fi
+
+# ข้าม merge/revert commit และคอมเมนต์
+first_line=$(grep -vE '^(#|$)' "$commit_msg_file" | head -n 1 || true)
+case "$first_line" in
+  Merge\ *|Revert\ *) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$first_line" | grep -Eq '^(feat|fix|docs|chore|refactor|test|ci|perf)(\([a-zA-Z0-9._/-]+\))?!?: .+'; then
+  echo "Commit message must follow Conventional Commits: type(scope): subject"
+  exit 1
+fi
+
+หมายเหตุสำหรับ crystalcastleX
+ * อย่าลืม chmod +x .githooks/pre-commit .githooks/commit-msg และชี้ git config core.hooksPath .githooks
+ * ถ้าอยากให้ตรวจแบบเดียวกับ CI โดยไม่บล็อกการแก้ WIP ในเครื่อง ให้ใช้ pre-commit แค่ secret scan + npx tsc --noEmit แล้วปล่อย Playwright/E2E ไว้ใน GitHub Actions
+

@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #145: Update ai-commit-ollama.yml (@zyntromedia)
+- Merge commit: `0c82232e18d5e89523fc2e389585615a7fbdbd1f`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

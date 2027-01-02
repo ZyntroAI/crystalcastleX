@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #139: Create monitor.yml (@zyntromedia)
+- Merge commit: `922a0adf0b6fdd12876f70a9095e6b6188cf4647`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 

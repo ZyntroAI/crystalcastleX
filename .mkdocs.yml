@@ -1,22 +1,64 @@
 site_name: SnapzReview Knowledge Base
+site_description: คู่มือ Affiliate และ Dev Workflows สำหรับ SnapzReview
+site_url: https://snapzreview.example.com/ # เปลี่ยนเป็นโดเมนจริงก่อนเปิดใช้
+
+repo_name: ZyntroAI/snapzreview-kb
+repo_url: https://github.com/ZyntroAI/snapzreview-kb
+
 theme:
-  name: material  # ธีมที่สวยและนิยมที่สุด
+  name: material
+  language: th
   palette:
-    primary: black
-    accent: indigo
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: black
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: สลับเป็นโหมดมืด
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: black
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: สลับเป็นโหมดสว่าง
   features:
     - navigation.tabs
+    - navigation.tabs.sticky
+    - navigation.sections
+    - navigation.top
+    - search.suggest
     - search.highlight
+    - search.share
+    - content.code.copy
+    - content.action.edit
 
 nav:
   - Home: index.md
-  - 🛍️ Affiliate Path:
+  - Affiliate Path:
       - Marketing Strategy: affiliate/strategy.md
       - Content Templates: affiliate/templates.md
-  - 💻 Dev Path:
+  - Dev Path:
       - Automation Scripts: dev/automation.md
       - Setup Guide: dev/setup.md
 
 markdown_extensions:
-  - pymdownx.highlight
-  - pymdownx.superfences
+  - admonition
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search

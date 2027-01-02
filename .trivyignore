@@ -1,0 +1,8 @@
+# CrystalCastleX Trivy Ignore List
+# กติกา: ต้องระบุเหตุผล (CVE/GHSA/Misconfig ID) และวันหมดอายุ (exp:YYYY-MM-DD) ทุกบรรทัด
+
+# ตัวอย่าง: dev-only / build-tool CVE ที่ยังไม่มี upstream patch ในรอบนั้น
+# CVE-2026-00000 exp:2027-03-31
+
+# ตัวอย่าง: misconfig ที่ตั้งใจไว้ใน local/dev compose (ไม่กระทบ production)
+# DS002 exp:2027-02-28

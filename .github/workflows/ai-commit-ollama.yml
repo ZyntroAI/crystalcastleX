@@ -12,51 +12,84 @@ on:
       - 'feature/**'
 
 concurrency:
-  group: ai-${{ github.ref }}
+  group: ai-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   summarize:
     runs-on: ubuntu-latest
+    if: github.event.pull_request.head.repo.fork != true
     permissions:
       contents: read
       pull-requests: write
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Setup Ollama
         uses: ai-dock/ollama-action@v1
         with:
           models: |
-            llama3.1:8b
-            # or qwen2.5:3b if you want faster/cheaper
+            qwen2.5:3b
 
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: 'pip'
 
       - name: Generate Diff Context
         id: diff
         run: |
-          if git rev-parse HEAD~1 >/dev/null 2>&1; then BASE=HEAD~1; else BASE=$(git hash-object -t tree /dev/null); fi
-          git log -1 --pretty=%B > commit.txt
-          git diff $BASE HEAD --stat > stat.txt
-          git diff $BASE HEAD --unified=3 | head -c 12000 > diff.txt
-          echo "size=$(wc -c < diff.txt)" >> $GITHUB_OUTPUT
+          set -eu
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE="${{ github.event.pull_request.base.sha }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+            git log --format=%B "${BASE}..${HEAD}" | head -c 4000 > commit.txt
+          else
+            if git rev-parse HEAD~1 >/dev/null 2>&1; then
+              BASE="HEAD~1"
+            else
+              BASE="$(git hash-object -t tree /dev/null)"
+            fi
+            HEAD="HEAD"
+            git log -1 --pretty=%B > commit.txt
+          fi
+
+          PATHSPECS=(. ':!package-lock.json' ':!pnpm-lock.yaml' ':!yarn.lock' ':!*.lock' ':!*.snap')
+          git diff "$BASE" "$HEAD" --stat -- "${PATHSPECS[@]}" > stat.txt
+          git diff "$BASE" "$HEAD" --unified=3 -- "${PATHSPECS[@]}" | head -c 12000 > diff.txt
+          echo "size=$(wc -c < diff.txt)" >> "$GITHUB_OUTPUT"
 
       - name: AI Summary with Ollama
         run: |
+          set -eu
           mkdir -p output
-          python scripts/generate_commit_context_ollama.py \
-            --commit-file commit.txt \
-            --diff-file diff.txt \
-            --stat-file stat.txt \
-            --model llama3.1:8b \
-            --output output/ai-summary.md
+          if [ -f "scripts/generate_commit_context_ollama.py" ]; then
+            python scripts/generate_commit_context_ollama.py \
+              --commit-file commit.txt \
+              --diff-file diff.txt \
+              --stat-file stat.txt \
+              --model qwen2.5:3b \
+              --output output/ai-summary.md
+          else
+            {
+              echo "### AI Commit Summary (Fallback)"
+              echo ""
+              echo "**Commit:**"
+              echo '```text'
+              cat commit.txt
+              echo '```'
+              echo ""
+              echo "**Diff Stat:**"
+              echo '```text'
+              cat stat.txt
+              echo '```'
+            } > output/ai-summary.md
+          fi
           cat output/ai-summary.md
 
       - name: Comment on PR
@@ -67,7 +100,7 @@ jobs:
           path: output/ai-summary.md
 
       - name: Add to Job Summary
-        run: cat output/ai-summary.md >> $GITHUB_STEP_SUMMARY
+        run: cat output/ai-summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v4

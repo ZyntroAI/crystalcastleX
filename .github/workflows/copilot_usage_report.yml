@@ -114,4 +114,92 @@ jobs:
           with open(summary_path, "a", encoding="utf-8") as fh:
               fh.write("\n".join(lines) + "\n")
           PY
+เพิ่มตัวเลือก fail_on_empty ใน workflow_dispatch (ค่าเริ่มต้น false เพื่อไม่ให้ break รอบ schedule หากบางสัปดาห์ไม่มีข้อมูล phase) และเพิ่ม env FAIL_ON_EMPTY ให้ step Append phase summary to job summary ของ .github/workflows/copilot-usage-report.yml เพื่อพ่น ::warning:: หรือ ::error:: + exit 1 เมื่อ copilot_usage_phase.csv ว่างหรือไม่มีไฟล์
+1. อัปเดต workflow_dispatch ใน .github/workflows/copilot-usage-report.yml
+  workflow_dispatch:
+    inputs:
+      org:
+        description: "GitHub organization name"
+        required: false
+        default: "Zyntro-Media-AI"
+        type: string
+      days:
+        description: "Lookback window in days"
+        required: false
+        default: "28"
+        type: string
+      formats:
+        description: "Space-separated export formats (csv parquet)"
+        required: false
+        default: "csv parquet"
+        type: string
+      fail_on_empty:
+        description: "Fail the workflow if copilot_usage_phase.csv is empty or missing"
+        required: false
+        default: false
+        type: boolean
+
+2. Step ที่อัปเดต (Append phase summary to job summary)
+      - name: Append phase summary to job summary
+        env:
+          ORG_NAME: ${{ inputs.org || 'Zyntro-Media-AI' }}
+          LOOKBACK_DAYS: ${{ inputs.days || '28' }}
+          REPORT_DIR: ${{ steps.report.outputs.out_dir }}
+          FAIL_ON_EMPTY: ${{ inputs.fail_on_empty || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import pandas as pd
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          report_dir = Path(os.environ["REPORT_DIR"])
+          org = os.environ["ORG_NAME"]
+          days = os.environ["LOOKBACK_DAYS"]
+          fail_on_empty = os.environ.get("FAIL_ON_EMPTY", "false").strip().lower() in (
+              "1",
+              "true",
+              "yes",
+          )
+          phase_csv = report_dir / "copilot_usage_phase.csv"
+
+          lines = [
+              f"### Copilot Usage Summary — `{org}` (last {days} days)",
+              "",
+          ]
+
+          empty_reason: str | None = None
+          if not phase_csv.exists():
+              empty_reason = "No `copilot_usage_phase.csv` report found."
+              lines.append(f"_{empty_reason}_")
+          else:
+              df_phase = pd.read_csv(phase_csv)
+              if df_phase.empty:
+                  empty_reason = "No AI adoption phase rows returned."
+                  lines.append(f"_{empty_reason}_")
+              else:
+                  headers = [str(c) for c in df_phase.columns]
+                  lines.append("| " + " | ".join(headers) + " |")
+                  lines.append("| " + " | ".join("---" for _ in headers) + " |")
+                  for row in df_phase.itertuples(index=False):
+                      cells = [
+                          str(val).replace("|", "\\|").replace("\n", " ")
+                          for val in row
+                      ]
+                      lines.append("| " + " | ".join(cells) + " |")
+
+          if summary_path:
+              with open(summary_path, "a", encoding="utf-8") as fh:
+                  fh.write("\n".join(lines) + "\n")
+
+          if empty_reason:
+              if fail_on_empty:
+                  print(f"::error::{empty_reason}")
+                  raise SystemExit(1)
+              print(f"::warning::{empty_reason}")
+          PY
+
+3. ข้อควรเช็ก
+ * โหมด schedule vs strict: หากต้องการให้รอบ cron fail ทันทีเมื่อข้อมูลว่าง ให้เปลี่ยนเงื่อนไข fail_on_empty เป็น github.event_name == 'schedule' || inputs.fail_on_empty
+ * ลำดับ artifact: เพราะ step นี้รันก่อน Upload report artifact หากตั้ง fail_on_empty: true แล้ว job ล้ม จะไม่ได้อัปโหลด artifact ของรอบนั้น (ถ้ายังต้องการเก็บ log/ไฟล์ไว้ตรวจ ให้ย้าย step นี้ไปไว้หลัง upload หรือใช้ continue-on-error เฉพาะจุด)
 

@@ -162,3 +162,81 @@ describe("manageTrivyIgnoreIssue", () => {
     );
   });
 });
+
+  it("finds and updates an existing issue across multiple paginated pages", async () => {
+    const pages = [
+      [
+        { number: 1, state: "open", title: "Other issue", body: "unrelated" },
+        { number: 2, state: "open", title: "Open PR", pull_request: {}, body: MARKER },
+      ],
+      [
+        { number: 99, state: "open", title: "Page 2 alert", body: `${MARKER}\nold page 2` },
+      ],
+    ];
+
+    let paginateCalls = 0;
+    const updated = [];
+    const created = [];
+
+    const github = {
+      paginate: async (fn, params) => {
+        paginateCalls++;
+        await fn(params);
+        return pages.flat().filter((item) => item.state === (params.state || "open"));
+      },
+      rest: {
+        issues: {
+          listForRepo: async () => ({ data: [] }),
+          create: async (params) => {
+            created.push(params);
+            return { data: { number: 100 } };
+          },
+          update: async (params) => {
+            updated.push(params);
+            return { data: params };
+          },
+          createComment: async () => ({ data: {} }),
+        },
+      },
+    };
+
+    const result = await manageTrivyIgnoreIssue({
+      github,
+      repoContext: REPO_CONTEXT,
+      mode: "sync",
+      report: "\n  ::warning::expiring in 2d  \n",
+      exitCode: "0",
+      runNumber: 51,
+    });
+
+    assert.equal(paginateCalls, 1);
+    assert.deepEqual(result, { action: "updated", issueNumber: 99 });
+    assert.equal(created.length, 0);
+    assert.equal(updated.length, 1);
+    assert.equal(updated[0].issue_number, 99);
+    assert.match(updated[0].body, /```text\n::warning::expiring in 2d\n```/);
+  });
+
+  it("trims whitespace and preserves fenced report block for oversized payloads", async () => {
+    const { github, calls } = createMockGitHub();
+    const oversizedReport = `\n\n${"::error::CVE-2026-99999 expired\n".repeat(400)}   \n`;
+
+    const result = await manageTrivyIgnoreIssue({
+      github,
+      repoContext: REPO_CONTEXT,
+      mode: "sync",
+      report: oversizedReport,
+      exitCode: "1",
+      runNumber: 52,
+    });
+
+    assert.deepEqual(result, { action: "created", issueNumber: 1 });
+    assert.equal(calls.created.length, 1);
+
+    const body = calls.created[0].body;
+    assert.ok(body.startsWith(MARKER));
+    assert.ok(!body.includes("```text\n\n"));
+    assert.ok(!body.includes("   \n```"));
+    assert.match(body, /```text\n::error::CVE-2026-99999 expired[\s\S]+\n```/);
+  });
+

@@ -318,4 +318,12 @@ jobs:
 
           print("All relative Markdown links inside docs/ resolve to existing files.")
           PY
+      - name: Install MkDocs Material
+        run: pip install mkdocs-material pyyaml
+
+      - name: Strict build check
+        run: mkdocs build --strict
+
+      - name: Validate docs (orphans & relative links)
+        run: python3 scripts/check-docs.py --config mkdocs.yml
 

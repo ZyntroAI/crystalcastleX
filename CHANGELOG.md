@@ -1,5 +1,9 @@
 ## [v0.1.27] - 2027-01-01
 
+## 2027-01-02 — PR #149: Potential fix for code scanning alert no. 1934: Artifact poisoning (@zyntromedia)
+- Merge commit: `b45c66a2855494e453dcaff8724272eaeb3a93d0`
+
+
 ### CI / Performance
 - ci: refactor pr‑status‑report workflow, remove duplicate logic and fix concurrency group (`5c3bb48`, ZyntroAI Team)
 
